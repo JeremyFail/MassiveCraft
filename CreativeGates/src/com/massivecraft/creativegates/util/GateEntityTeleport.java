@@ -241,7 +241,7 @@ public final class GateEntityTeleport
 	/**
 	 * Returns whether this entity is an eligible non-living vehicle (boat, minecart, etc.).
 	 * <p>
-	 * Living vehicles (horses, pigs, Happy Ghasts, …) use {@link #isEligibleWanderingMob} instead
+	 * Living vehicles (horses, pigs, Happy Ghasts, etc.) use {@link #isEligibleWanderingMob} instead
 	 * so {@code VehicleMoveEvent} and living detection do not double-fire.
 	 * </p>
 	 */
