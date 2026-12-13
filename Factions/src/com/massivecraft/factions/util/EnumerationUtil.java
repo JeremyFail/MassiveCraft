@@ -886,6 +886,7 @@ public class EnumerationUtil
         "ELDER_GUARDIAN",   // Minecraft 1.8
         "ENDERMITE",        // Minecraft 1.8
         "EVOKER",           // Minecraft 1.11
+        "FROSTBITE",        // Minecraft 26.4
         "GHAST",            // Minecraft 1.0
         "GUARDIAN",         // Minecraft 1.8
         "HOGLIN",           // Minecraft 1.16
