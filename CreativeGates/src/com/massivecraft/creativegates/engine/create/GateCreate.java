@@ -160,13 +160,27 @@ public final class GateCreate
 			return false;
 		}
 		
-		UGate newGate = UGateColl.get().create();
+		PS exit = pending.getExit();
+		if (exit == null)
+		{
+			MixinMessage.get().messageOne(player, Txt.parse("<b>Gate creation failed because the exit location is missing."));
+			return false;
+		}
+		
+		// Populate before attach so a crash mid-create cannot persist a null-exit entity.
+		UGate newGate = UGateColl.get().createNewInstance();
+		if (newGate == null)
+		{
+			MixinMessage.get().messageOne(player, Txt.parse("<b>Gate creation failed."));
+			return false;
+		}
+		
 		newGate.setCreatorId(creatorId);
 		newGate.setNetworkId(pending.getNetworkId());
 		newGate.setScopeType(scope);
 		newGate.setNetworkOwnerId(networkOwnerId);
 		newGate.setChainIndex(UGateColl.get().nextChainIndex(scope, networkOwnerId, pending.getNetworkId()));
-		newGate.setExit(pending.getExit());
+		newGate.setExit(exit);
 		newGate.setCoords(pending.getCoords());
 		newGate.setInteriorCoords(pending.getInteriorCoords());
 		newGate.setOrientation(pending.getOrientation());
@@ -176,9 +190,25 @@ public final class GateCreate
 			newGate.setFillParticleAmount(particleAmount);
 		}
 		
-		newGate.fill();
-		newGate.fxKitCreate(player);
-		GateAccessUtil.ensureAccess(newGate);
+		if (UGateColl.get().attach(newGate) == null)
+		{
+			MixinMessage.get().messageOne(player, Txt.parse("<b>Gate creation failed."));
+			return false;
+		}
+		
+		try
+		{
+			newGate.fill();
+			newGate.fxKitCreate(player);
+			GateAccessUtil.ensureAccess(newGate);
+		}
+		catch (RuntimeException ex)
+		{
+			ex.printStackTrace();
+			newGate.destroy();
+			MixinMessage.get().messageOne(player, Txt.parse("<b>Gate creation failed."));
+			return false;
+		}
 		
 		MixinMessage.get().messageOne(player, Txt.parse(
 			"<g>A <h>%s<g> \"<h>%s<g>\" gate takes form in front of you.",

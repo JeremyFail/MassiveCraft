@@ -8,6 +8,7 @@ import com.massivecraft.creativegates.gate.fill.GateType;
 import com.massivecraft.creativegates.gate.fill.SupportedGateType;
 import com.massivecraft.creativegates.util.GateFillDisplayUtil;
 import com.massivecraft.massivecore.Engine;
+import com.massivecraft.massivecore.ps.PS;
 import com.massivecraft.massivecore.util.ReflectionUtil;
 import org.bukkit.Axis;
 import org.bukkit.Bukkit;
@@ -178,14 +179,75 @@ public class EngineGateFillDisplay extends Engine
 		if (gate == null) return;
 		
 		List<Block> blocks = gate.getContentBlocks();
-		if (blocks == null || blocks.isEmpty()) return;
-		
-		String gateId = gate.getId();
-		World world = blocks.get(0).getWorld();
-		if (world != null && gateId != null)
+		if (blocks != null && !blocks.isEmpty())
 		{
-			Location center = contentCenter(blocks);
-			double radius = contentSearchRadius(blocks);
+			String gateId = gate.getId();
+			World world = blocks.get(0).getWorld();
+			if (world != null && gateId != null)
+			{
+				Location center = contentCenter(blocks);
+				double radius = contentSearchRadius(blocks);
+				Collection<Entity> nearby = world.getNearbyEntities(center, radius, radius, radius, entity -> entity instanceof Display);
+				for (Entity entity : nearby)
+				{
+					if (this.isGateDisplay(entity, gateId))
+					{
+						entity.remove();
+					}
+				}
+			}
+			
+			// Restore any prior client overlay (fire / soul fire / vertical portal / END_GATEWAY).
+			this.sendClientBlockChanges(blocks, null, gate.getOrientation(), false);
+			return;
+		}
+		
+		// Orphan / unresolved world: still drop tagged displays near stored coords.
+		this.clearOrphanDisplays(gate);
+	}
+	
+	/**
+	 * Removes display entities tagged for {@code gate} by scanning loaded worlds around its coords.
+	 * Used when content blocks cannot be resolved (e.g. null exit).
+	 *
+	 * @param gate Gate whose displays to remove.
+	 */
+	private void clearOrphanDisplays(UGate gate)
+	{
+		String gateId = gate.getId();
+		if (gateId == null) return;
+		
+		Collection<PS> coords = gate.getInteriorCoords();
+		if (coords.isEmpty()) coords = gate.getCoords();
+		if (coords.isEmpty()) return;
+		
+		int minX = Integer.MAX_VALUE;
+		int minY = Integer.MAX_VALUE;
+		int minZ = Integer.MAX_VALUE;
+		int maxX = Integer.MIN_VALUE;
+		int maxY = Integer.MIN_VALUE;
+		int maxZ = Integer.MIN_VALUE;
+		for (PS coord : coords)
+		{
+			int x = coord.getBlockX();
+			int y = coord.getBlockY();
+			int z = coord.getBlockZ();
+			if (x < minX) minX = x;
+			if (y < minY) minY = y;
+			if (z < minZ) minZ = z;
+			if (x > maxX) maxX = x;
+			if (y > maxY) maxY = y;
+			if (z > maxZ) maxZ = z;
+		}
+		
+		double centerX = (minX + maxX) * 0.5 + 0.5;
+		double centerY = (minY + maxY) * 0.5 + 0.5;
+		double centerZ = (minZ + maxZ) * 0.5 + 0.5;
+		double radius = Math.max(4.0, Math.max(maxX - minX, Math.max(maxY - minY, maxZ - minZ)) + 2.0);
+		
+		for (World world : Bukkit.getWorlds())
+		{
+			Location center = new Location(world, centerX, centerY, centerZ);
 			Collection<Entity> nearby = world.getNearbyEntities(center, radius, radius, radius, entity -> entity instanceof Display);
 			for (Entity entity : nearby)
 			{
@@ -195,9 +257,6 @@ public class EngineGateFillDisplay extends Engine
 				}
 			}
 		}
-		
-		// Restore any prior client overlay (fire / soul fire / vertical portal / END_GATEWAY).
-		this.sendClientBlockChanges(blocks, null, gate.getOrientation(), false);
 	}
 	
 	/**
@@ -571,7 +630,8 @@ public class EngineGateFillDisplay extends Engine
 	 */
 	private boolean isGateDisplay(Entity entity, String gateId)
 	{
-		if (!(entity instanceof Display)) return false;
+		if (!(entity instanceof Display) || gateId == null) return false;
+		if (this.keyFillDisplay == null || this.keyGateId == null) return false;
 		Byte marker = entity.getPersistentDataContainer().get(this.keyFillDisplay, PersistentDataType.BYTE);
 		if (marker == null || marker != 1) return false;
 		String id = entity.getPersistentDataContainer().get(this.keyGateId, PersistentDataType.STRING);

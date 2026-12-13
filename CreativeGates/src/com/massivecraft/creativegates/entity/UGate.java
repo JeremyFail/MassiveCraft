@@ -29,6 +29,7 @@ import com.massivecraft.massivecore.util.IdUtil;
 import com.massivecraft.massivecore.util.MUtil;
 import com.massivecraft.massivecore.util.SmokeUtil;
 import com.massivecraft.massivecore.util.Txt;
+import org.bukkit.Bukkit;
 import org.bukkit.Effect;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -102,7 +103,21 @@ public class UGate extends Entity<UGate>
 	@Override
 	public void postAttach(String id)
 	{
-		if (this.getExit() == null) return;
+		if (this.getExit() == null)
+		{
+			// Defer so collections/engines finish enabling; destroy clears leftover fill.
+			final String gateId = id;
+			Bukkit.getScheduler().runTask(CreativeGates.get(), () -> {
+				UGate gate = UGateColl.get().get(gateId);
+				if (gate == null || gate.getExit() != null) return;
+				CreativeGates.get().log(Txt.parse(
+					"<b>Removing invalid gate <h>%s<b> with null exit (clearing fill if present).",
+					gateId
+				));
+				gate.destroy();
+			});
+			return;
+		}
 		CreativeGates.get().getIndex().add(this);
 	}
 	
@@ -492,11 +507,17 @@ public class UGate extends Entity<UGate>
 	}
 	/**
 	 * Sets the exit location for the gate.
+	 * <p>
+	 * Exit is required for indexing and teleport. Null is rejected here; persistence
+	 * may still load a null exit via {@link #load(UGate)}, which {@link #postAttach(String)}
+	 * then destroys.
+	 * </p>
 	 * 
-	 * @param exit The exit location to set.
+	 * @param exit The exit location to set; must not be null.
 	 */
 	public void setExit(PS exit)
 	{
+		if (exit == null) throw new NullPointerException("exit");
 		this.changed(this.exit, exit);
 		this.exit = exit;
 	}
@@ -519,11 +540,11 @@ public class UGate extends Entity<UGate>
 	 */
 	private void setCoordsNoChanged(Collection<PS> coords)
 	{
-		if (this.attached()) CreativeGates.get().getIndex().remove(this);
+		if (this.attached() && this.getExit() != null) CreativeGates.get().getIndex().remove(this);
 		
 		this.coords = new TreeSet<>(coords);
 		
-		if (this.attached()) CreativeGates.get().getIndex().add(this);
+		if (this.attached() && this.getExit() != null) CreativeGates.get().getIndex().add(this);
 	}
 	/**
 	 * Sets the coordinates for the gate.
@@ -844,6 +865,7 @@ public class UGate extends Entity<UGate>
 			triedAny = true;
 			
 			PS destinationPs = ugate.getExit();
+			if (destinationPs == null) continue;
 			String destinationDesc = (MConf.get().teleportationMessageActive ? "the gate destination" : "");
 			
 			boolean tryLaunch = entryContext != null
@@ -933,6 +955,7 @@ public class UGate extends Entity<UGate>
 			triedAny = true;
 
 			PS destinationPs = ugate.getExit();
+			if (destinationPs == null) continue;
 			if (!GateTeleportSafety.isDestinationSafe(player, destinationPs))
 			{
 				MixinMessage.get().messageOne(player, blockedMessage);
@@ -1024,6 +1047,7 @@ public class UGate extends Entity<UGate>
 			}
 
 			PS destinationPs = ugate.getExit();
+			if (destinationPs == null) continue;
 			if (!GateTeleportSafety.isDestinationSafe(entity, destinationPs)) continue;
 
 			Location destination;
@@ -1169,14 +1193,41 @@ public class UGate extends Entity<UGate>
 	 */
 	private World getWorld()
 	{
+		PS exit = this.getExit();
+		if (exit == null) return null;
+		
 		try
 		{
-			return this.getExit().asBukkitWorld(true);
+			return exit.asBukkitWorld(true);
 		}
 		catch (IllegalStateException e)
 		{
 			return null;
 		}
+	}
+	
+	/**
+	 * When exit is missing, finds a loaded world that still has gate fill at these coords
+	 * so orphan cleanup can clear leftover interiors.
+	 *
+	 * @param coords Block coords (world-less).
+	 * @return A world containing fill/light at one of the coords, or null.
+	 */
+	private World findWorldWithGateFill(Set<PS> coords)
+	{
+		if (coords == null || coords.isEmpty()) return null;
+		for (World world : Bukkit.getWorlds())
+		{
+			for (PS coord : coords)
+			{
+				Material material = world.getBlockAt(coord.getBlockX(), coord.getBlockY(), coord.getBlockZ()).getType();
+				if (material == Material.LIGHT || CreativeGates.isGateFillMaterial(material))
+				{
+					return world;
+				}
+			}
+		}
+		return null;
 	}
 	
 	/**
@@ -1187,7 +1238,10 @@ public class UGate extends Entity<UGate>
 	 */
 	private List<Block> getBlocksForCoords(Set<PS> coords)
 	{
+		if (coords == null || coords.isEmpty()) return null;
+		
 		World world = this.getWorld();
+		if (world == null) world = this.findWorldWithGateFill(coords);
 		if (world == null) return null;
 		
 		List<Block> ret = new ArrayList<>(coords.size());
@@ -1228,6 +1282,9 @@ public class UGate extends Entity<UGate>
 	private Set<PS> getContentCoordSet()
 	{
 		if ( ! this.interiorCoords.isEmpty()) return this.interiorCoords;
+		// Orphans with no exit cannot infer from the world via getWorld(); use full coords
+		// and let setContent / empty filter to actual fill materials.
+		if (this.getExit() == null) return this.coords;
 		return this.inferLegacyContentCoords();
 	}
 	
