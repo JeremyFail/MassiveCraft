@@ -16,7 +16,7 @@ import java.util.Set;
 public class UFactionPerms extends Entity<UFactionPerms>
 {
 	/** Optional prefix when parsing player tokens from commands ({@code p:<id>}). */
-	public static final String PLAYER_PREFIX = "p:";
+	public static final transient String PLAYER_PREFIX = "p:";
 	
 	// -------------------------------------------- //
 	// META

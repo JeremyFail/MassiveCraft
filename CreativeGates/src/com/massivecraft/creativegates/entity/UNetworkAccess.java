@@ -14,10 +14,10 @@ import java.util.Set;
 public class UNetworkAccess extends Entity<UNetworkAccess>
 {
 	/** Prefix for player-id relation tokens. */
-	public static final String PLAYER_PREFIX = "p:";
+	public static final transient String PLAYER_PREFIX = "p:";
 	
 	/** Prefix for team-id relation tokens. */
-	public static final String TEAM_PREFIX = "t:";
+	public static final transient String TEAM_PREFIX = "t:";
 	
 	// -------------------------------------------- //
 	// META
