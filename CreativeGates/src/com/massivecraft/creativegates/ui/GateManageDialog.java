@@ -171,32 +171,112 @@ public final class GateManageDialog
 	}
 	
 	/**
-	 * Opens the scope sub-dialog (cycle through scopes).
-	 * 
+	 * Opens the scope picker sub-dialog.
+	 *
 	 * @param gate The gate to display the scope for.
 	 * @return The action button.
 	 */
 	private static MDialogButton scopeButton(UGate gate)
 	{
 		return MDialogButton.of("scope", "<k>Scope<i>: <h>" + gate.getScopeType().name())
-			.tooltip("Click to cycle this gate into the next scope you may use.")
+			.tooltip("Choose a network scope for this gate.")
+			.width(SETTING_WIDTH)
+			.onClick((player, response) -> openScope(player, gate));
+	}
+	
+	/**
+	 * Opens a picker with one button per offered scope.
+	 * Current scope is marked; blocked targets explain why and stay on this dialog.
+	 *
+	 * @param player Managing player.
+	 * @param gate Target gate.
+	 */
+	public static void openScope(Player player, UGate gate)
+	{
+		if (player == null || gate == null) return;
+		if (!GateScopeUtil.canChangeGateScope(player, gate))
+		{
+			MixinMessage.get().messageOne(player, Txt.parse("<b>No other scopes are available to you."));
+			open(player, gate);
+			return;
+		}
+		
+		GateScopeType current = gate.getScopeType();
+		List<GateScopeType> offered = GateScopeUtil.listOfferedScopes(player);
+		
+		MDialogTypeMultiAction.Builder type = MDialogTypeMultiAction.builder()
+			.columns(1)
+			.exit(MDialogButton.of("back", "Back")
+				.tooltip("Return to gate management.")
+				.width(SETTING_WIDTH)
+				.onClick((p, response) -> open(p, gate)));
+		
+		for (GateScopeType scope : offered)
+		{
+			type.action(scopeChoiceButton(player, gate, scope, current));
+		}
+		
+		MDialog.open(player, MDialog.builder()
+			.title("<h>Change Scope")
+			.bodyPlain(Txt.parse(
+				"<i>Choose a network scope for this gate.\n<k>Current: <h>%s\n<k>Network: <h>%s",
+				current.name(),
+				String.valueOf(gate.getNetworkId())
+			))
+			.type(type.build())
+		);
+	}
+	
+	/**
+	 * One scope option in the picker.
+	 *
+	 * @param viewer Managing player (for transfer checks / tooltips).
+	 * @param gate Target gate.
+	 * @param scope Option scope.
+	 * @param current Gate's current scope.
+	 * @return The action button.
+	 */
+	private static MDialogButton scopeChoiceButton(Player viewer, UGate gate, GateScopeType scope, GateScopeType current)
+	{
+		boolean isCurrent = scope == current;
+		String deny = isCurrent ? null : GateNetworkTransfer.transferDenyReason(viewer, gate, scope, null);
+		
+		String label;
+		String tip;
+		if (isCurrent)
+		{
+			label = "<g>" + scope.name() + " <i>(current)";
+			tip = "This gate is already " + scope.name() + ".";
+		}
+		else if (deny != null)
+		{
+			label = "<b>" + scope.name();
+			tip = deny;
+		}
+		else
+		{
+			label = "<h>" + scope.name();
+			tip = "Change this gate to " + scope.name() + ".";
+		}
+		
+		return MDialogButton.of("scope_" + scope.name().toLowerCase(), label)
+			.tooltip(tip)
 			.width(SETTING_WIDTH)
 			.onClick((player, response) ->
 			{
-				GateScopeType next = GateScopeUtil.nextOfferedScope(player, gate.getScopeType());
-				if (next == null)
+				if (scope == gate.getScopeType())
 				{
-					MixinMessage.get().messageOne(player, Txt.parse("<b>No other scopes are available to you."));
-					open(player, gate);
+					openScope(player, gate);
 					return;
 				}
-				if (next == gate.getScopeType())
+				String reason = GateNetworkTransfer.transferDenyReason(player, gate, scope, null);
+				if (reason != null)
 				{
-					MixinMessage.get().messageOne(player, Txt.parse("<i>Already <h>%s<i>.", next.name()));
-					open(player, gate);
+					MixinMessage.get().messageOne(player, Txt.parse(reason));
+					openScope(player, gate);
 					return;
 				}
-				GateNetworkTransfer.transfer(player, gate, next, null, true);
+				GateNetworkTransfer.transfer(player, gate, scope, null, true);
 				open(player, gate);
 			});
 	}

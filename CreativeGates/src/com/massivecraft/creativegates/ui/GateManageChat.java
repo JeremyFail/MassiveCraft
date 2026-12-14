@@ -7,6 +7,7 @@ import com.massivecraft.creativegates.entity.UGateColl;
 import com.massivecraft.creativegates.gate.GateSetting;
 import com.massivecraft.creativegates.util.GateChainReorder;
 import com.massivecraft.creativegates.util.GateNetworkRename;
+import com.massivecraft.creativegates.util.GateNetworkTransfer;
 import com.massivecraft.creativegates.util.GateScopeUtil;
 import com.massivecraft.massivecore.collections.MassiveList;
 import com.massivecraft.massivecore.mixin.MixinMessage;
@@ -106,7 +107,7 @@ public final class GateManageChat
 			Player player = (Player) sender;
 			if (showScopeAction)
 			{
-				content.add(buildScopeCycleRow(player, gate));
+				content.add(buildScopePickerRow(player, gate));
 			}
 			content.add(buildNetworkSuggestRow(player, gate));
 			if (showReorder)
@@ -172,35 +173,61 @@ public final class GateManageChat
 	}
 	
 	/**
-	 * Builds the scope cycle row.
-	 * 
-	 * @param player The player who is viewing the scope cycle row.
+	 * Builds a scope picker row: current scope plus clickable alternatives.
+	 *
+	 * @param player The player who is viewing the scope row.
 	 * @param gate The gate that is being viewed.
-	 * @return The scope cycle row.
+	 * @return The scope picker row.
 	 */
-	private static Mson buildScopeCycleRow(Player player, UGate gate)
+	private static Mson buildScopePickerRow(Player player, UGate gate)
 	{
-		GateScopeType next = GateScopeUtil.nextOfferedScope(player, gate.getScopeType());
-		Mson value = Mson.mson(gate.getScopeType().name()).color(ChatColor.YELLOW);
-		if (next != null && next != gate.getScopeType())
+		GateScopeType current = gate.getScopeType();
+		List<Mson> parts = new MassiveList<>();
+		parts.add(Mson.mson("Scope").color(ChatColor.AQUA));
+		parts.add(Mson.mson(": ").color(ChatColor.GRAY));
+		
+		boolean first = true;
+		for (GateScopeType scope : GateScopeUtil.listOfferedScopes(player))
 		{
-			value = value
-				.tooltipParse(Txt.parse("<i>Click to change scope to <h>%s<i>.", next.name()))
-				.command(CmdCg.get().cmdCgManage.cmdCgManageScope.getCommandLine(
-					next.name(),
-					"auto",
-					gate.getId()
-				));
+			if (!first) parts.add(Mson.mson(" ").color(ChatColor.DARK_GRAY));
+			first = false;
+			parts.add(buildScopeOption(player, gate, scope, current));
 		}
-		else
+		
+		return Mson.mson(parts.toArray(new Mson[0]));
+	}
+	
+	/**
+	 * One clickable (or marked) scope option for chat manage.
+	 *
+	 * @param player Viewer.
+	 * @param gate Target gate.
+	 * @param scope Option scope.
+	 * @param current Gate's current scope.
+	 * @return Styled mson segment.
+	 */
+	private static Mson buildScopeOption(Player player, UGate gate, GateScopeType scope, GateScopeType current)
+	{
+		if (scope == current)
 		{
-			value = value.tooltipParse(Txt.parse("<i>No other scopes available to cycle."));
+			return Mson.mson(scope.name()).color(ChatColor.GREEN)
+				.tooltipParse(Txt.parse("<g>Current scope."));
 		}
-		return Mson.mson(
-			Mson.mson("Scope").color(ChatColor.AQUA),
-			Mson.mson(": ").color(ChatColor.GRAY),
-			value
-		);
+		
+		String deny = GateNetworkTransfer.transferDenyReason(player, gate, scope, null);
+		if (deny != null)
+		{
+			return Mson.mson(scope.name()).color(ChatColor.DARK_GRAY)
+				.tooltipParse(Txt.parse(deny));
+		}
+		
+		return Mson.mson(scope.name()).color(ChatColor.YELLOW)
+			.tooltipParse(Txt.parse("<i>Click to change scope to <h>%s<i>.", scope.name()))
+			.command(CmdCg.get().cmdCgManage.cmdCgManageScope.getCommandLine(
+				scope.name(),
+				"auto",
+				gate.getId()
+			));
 	}
 	
 	/**

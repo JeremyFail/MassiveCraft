@@ -5,6 +5,7 @@ import com.massivecraft.creativegates.entity.GateScopeType;
 import com.massivecraft.creativegates.entity.UGate;
 import com.massivecraft.creativegates.integration.team.TeamBridge;
 import com.massivecraft.creativegates.integration.team.TeamBridgeRegistry;
+import com.massivecraft.massivecore.collections.MassiveList;
 import com.massivecraft.massivecore.mixin.MixinMessage;
 import com.massivecraft.massivecore.util.IdUtil;
 import com.massivecraft.massivecore.util.Txt;
@@ -12,13 +13,41 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.permissions.Permissible;
 
+import java.util.Collections;
+import java.util.List;
+
 /**
  * Scope permission and owner-resolution helpers for create/convert.
  */
 public final class GateScopeUtil
 {
+	/** Display / cycle order for create preference and manage pickers. */
+	private static final GateScopeType[] SCOPE_ORDER = {
+		GateScopeType.PLAYER,
+		GateScopeType.SHARED,
+		GateScopeType.FACTION,
+		GateScopeType.GLOBAL
+	};
+	
 	private GateScopeUtil()
 	{
+	}
+	
+	/**
+	 * Scopes the player may create/convert into, in UI order.
+	 *
+	 * @param player Actor.
+	 * @return Offered scopes; never null (may be empty).
+	 */
+	public static List<GateScopeType> listOfferedScopes(Player player)
+	{
+		if (player == null) return Collections.emptyList();
+		List<GateScopeType> out = new MassiveList<>();
+		for (GateScopeType scope : SCOPE_ORDER)
+		{
+			if (isScopeOffered(player, scope, false)) out.add(scope);
+		}
+		return out;
 	}
 	
 	/**
@@ -205,14 +234,18 @@ public final class GateScopeUtil
 	 *
 	 * @param player Actor.
 	 * @param gate Gate being managed.
-	 * @return True when a scope cycle/button should be shown.
+	 * @return True when a scope picker/button should be shown.
 	 */
 	public static boolean canChangeGateScope(Player player, UGate gate)
 	{
 		if (player == null || gate == null) return false;
 		if (!com.massivecraft.creativegates.engine.EngineGateOverride.canManage(player, gate)) return false;
-		GateScopeType next = nextOfferedScope(player, gate.getScopeType());
-		return next != null && next != gate.getScopeType();
+		GateScopeType current = gate.getScopeType();
+		for (GateScopeType scope : listOfferedScopes(player))
+		{
+			if (scope != current) return true;
+		}
+		return false;
 	}
 	
 	/**
@@ -225,27 +258,21 @@ public final class GateScopeUtil
 	public static GateScopeType nextOfferedScope(Player player, GateScopeType current)
 	{
 		if (player == null) return null;
-		GateScopeType[] order = {
-			GateScopeType.PLAYER,
-			GateScopeType.SHARED,
-			GateScopeType.FACTION,
-			GateScopeType.GLOBAL
-		};
 		int start = 0;
 		if (current != null)
 		{
-			for (int i = 0; i < order.length; i++)
+			for (int i = 0; i < SCOPE_ORDER.length; i++)
 			{
-				if (order[i] == current)
+				if (SCOPE_ORDER[i] == current)
 				{
 					start = i;
 					break;
 				}
 			}
 		}
-		for (int offset = 1; offset <= order.length; offset++)
+		for (int offset = 1; offset <= SCOPE_ORDER.length; offset++)
 		{
-			GateScopeType next = order[(start + offset) % order.length];
+			GateScopeType next = SCOPE_ORDER[(start + offset) % SCOPE_ORDER.length];
 			if (!isScopeOffered(player, next, false)) continue;
 			return next;
 		}
