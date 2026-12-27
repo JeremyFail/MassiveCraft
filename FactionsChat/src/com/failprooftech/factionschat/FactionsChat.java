@@ -99,6 +99,8 @@ public class FactionsChat extends JavaPlugin
      * TeamsAPI ({@link #factionsBridge}) while Massive Factions is still installed and owns the shared PAPI expansion.</p>
      */
     private boolean massiveCraftFactionsEnvironment;
+    /** {@code true} once the standalone update check has been scheduled, so {@link #onDisable()} only stops it if it was started. */
+    private boolean updateCheckScheduled = false;
     /** Typed Essentials wiring ({@link EssentialsIntegrationNoop} when disabled in config, Essentials is absent, or cast fails). */
     private EssentialsIntegration essentialsIntegration = EssentialsIntegrationNoop.INSTANCE;
     /** DiscordSRV wiring ({@link DiscordSRVIntegrationNoop} when disabled in config, DiscordSRV is absent, or bootstrap fails). */
@@ -191,6 +193,7 @@ public class FactionsChat extends JavaPlugin
         if (!this.massiveCraftFactionsEnvironment)
         {
             FactionsChatUpdate.scheduleAfterPluginsEnabled(this);
+            this.updateCheckScheduled = true;
         }
 
         new FactionsChatBStats(this).enable();
@@ -236,8 +239,13 @@ public class FactionsChat extends JavaPlugin
 
         this.discordSRVIntegration = DiscordSRVIntegrationNoop.INSTANCE;
 
-        // Stop standalone update check tasks.
-        FactionsChatUpdate.shutdown();
+        // Stop standalone update check tasks, but only if they were started. Otherwise this would be the first use of
+        // FactionsChatUpdate, and loading it here fails if the jar was replaced while the server was running.
+        if (this.updateCheckScheduled)
+        {
+            FactionsChatUpdate.shutdown();
+            this.updateCheckScheduled = false;
+        }
     }
 
     @Override
