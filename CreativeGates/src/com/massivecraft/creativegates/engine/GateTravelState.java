@@ -26,6 +26,12 @@ final class GateTravelState
 	 */
 	static final long LOOP_WINDOW_MILLIS = 6000L;
 	
+	/**
+	 * A mount or leashed mob touching a gate again within this time is still on the same visit.
+	 * The player's own position cannot be used there, as they may be outside the gate.
+	 */
+	static final long PARTY_VISIT_GAP_MILLIS = 1000L;
+	
 	/** How many times in a row the same gate sequence may be travelled within one streak. */
 	static final int LOOP_MAX_REPEATS = 2;
 	
@@ -37,7 +43,12 @@ final class GateTravelState
 	
 	/** Gates entered in the current streak, oldest first. */
 	private final List<String> streakGateIds = new ArrayList<>();
-	private boolean loopMessageSent = false;
+	
+	/** Gate the player walked into and already tried; cleared when they leave its bounds. */
+	private String visitedGateId = null;
+	
+	private String lastAttemptGateId = null;
+	private long lastAttemptMillis = 0L;
 	
 	/** Horizontal gate the player arrived inside of and has not left yet. */
 	private String arrivedInsideGateId = null;
@@ -62,6 +73,41 @@ final class GateTravelState
 		this.lastUseMillis = now;
 		this.pendingGateId = null;
 		this.arrivedInsideGateId = null;
+		this.visitedGateId = null;
+		this.lastAttemptGateId = null;
+	}
+	
+	// -------------------------------------------- //
+	// VISIT
+	// -------------------------------------------- //
+	
+	/**
+	 * Records an attempt to use a gate. A successful attempt is cleared by {@link #recordUse}, so
+	 * only a refused gate stays recorded.
+	 *
+	 * @param byPlayerMove True if the player moved into the gate, false if their mount or leashed mob did.
+	 * @return False if this gate already refused the player on the current visit.
+	 */
+	boolean startAttempt(String gateId, boolean byPlayerMove, long now)
+	{
+		boolean repeated = byPlayerMove
+			? gateId.equals(this.visitedGateId)
+			: gateId.equals(this.lastAttemptGateId) && now - this.lastAttemptMillis < PARTY_VISIT_GAP_MILLIS;
+		
+		if (byPlayerMove) this.visitedGateId = gateId;
+		this.lastAttemptGateId = gateId;
+		this.lastAttemptMillis = now;
+		return !repeated;
+	}
+	
+	String getVisitedGateId()
+	{
+		return this.visitedGateId;
+	}
+	
+	void endVisit()
+	{
+		this.visitedGateId = null;
 	}
 	
 	// -------------------------------------------- //
@@ -160,21 +206,10 @@ final class GateTravelState
 		return true;
 	}
 	
-	/**
-	 * @return True the first time it is called in a streak, so the player is only told once.
-	 */
-	boolean takeLoopMessage()
-	{
-		if (this.loopMessageSent) return false;
-		this.loopMessageSent = true;
-		return true;
-	}
-	
 	private void expireStreak(long now)
 	{
 		if (this.lastUseMillis != null && now - this.lastUseMillis < LOOP_WINDOW_MILLIS) return;
 		this.streakGateIds.clear();
-		this.loopMessageSent = false;
 	}
 	
 }

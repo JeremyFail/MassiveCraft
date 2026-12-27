@@ -1029,7 +1029,7 @@ public class UGate extends Entity<UGate>
 		Player player = GateEntityTeleport.findPlayerInParty(entity);
 		if (player != null)
 		{
-			return EngineMain.tryUseGate(player, this);
+			return EngineMain.tryUseGateWithParty(player, this);
 		}
 
 		List<UGate> gateChain = this.getGateChain();

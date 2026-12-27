@@ -543,6 +543,24 @@ public class EngineMain extends Engine
 	 */
 	public static boolean tryUseGate(Player player, UGate ugate)
 	{
+		return tryUseGate(player, ugate, true);
+	}
+	
+	/**
+	 * Try to use a gate because the player's mount or leashed mob touched it. The player may be
+	 * outside the gate themselves.
+	 * 
+	 * @param player The player to teleport with their party.
+	 * @param ugate The gate to use.
+	 * @return True if the player was teleported, false otherwise.
+	 */
+	public static boolean tryUseGateWithParty(Player player, UGate ugate)
+	{
+		return tryUseGate(player, ugate, false);
+	}
+	
+	private static boolean tryUseGate(Player player, UGate ugate, boolean byPlayerMove)
+	{
 		if (ugate == null) return false;
 		
 		GateTravelState travel = getTravelState(player);
@@ -566,6 +584,10 @@ public class EngineMain extends Engine
 		}
 		
 		if (!MConf.get().isEnabled()) return false;
+		
+		// One attempt per visit, so a refusal is not repeated while the player moves around inside the gate.
+		if (!travel.startAttempt(gateId, byPlayerMove, now)) return false;
+		
 		if (!Perm.USE.has(player, MConf.get().verboseUsePermission)) return false;
 		
 		if (!ugate.isEnterEnabled())
@@ -598,11 +620,8 @@ public class EngineMain extends Engine
 		
 		if (MConf.get().handleExploitGateLoops && travel.isLooping(gateId, now))
 		{
-			if (travel.takeLoopMessage())
-			{
-				String message = Txt.parse("<i>You are looping through gates too quickly. Step out and wait a moment before using this gate again.");
-				MixinMessage.get().messageOne(player, message);
-			}
+			String message = Txt.parse("<i>You are looping through gates too quickly. Step out and wait a moment before using this gate again.");
+			MixinMessage.get().messageOne(player, message);
 			return false;
 		}
 		
@@ -775,18 +794,34 @@ public class EngineMain extends Engine
 		if (MUtil.isntPlayer(player)) return;
 		
 		UGate ugate = getGateOnMovePath(event);
-		if (ugate == null) return;
-		
-		if (ugate.getOrientation().isHorizontal())
+		if (ugate != null)
 		{
-			if (handleHorizontalGateMove(player, event, ugate)) return;
-		}
-		else if (MUtil.isSameBlock(event))
-		{
-			return;
+			boolean skip = ugate.getOrientation().isHorizontal()
+				? handleHorizontalGateMove(player, event, ugate)
+				: MUtil.isSameBlock(event);
+			if (!skip) 
+			{
+				tryUseGate(player, ugate);
+			}
 		}
 		
-		tryUseGate(player, ugate);
+		// Last, so the move that leaves a gate does not count as a new visit to it.
+		endVisitIfOutside(player, event.getTo());
+	}
+	
+	/**
+	 * Once the player is outside the gate they last tried, lets that gate be tried again.
+	 */
+	private static void endVisitIfOutside(Player player, Location to)
+	{
+		GateTravelState travel = GATE_TRAVEL_BY_PLAYER.get(player.getUniqueId());
+		if (travel == null || to == null) return;
+		
+		String visitedGateId = travel.getVisitedGateId();
+		if (visitedGateId == null) return;
+		
+		UGate inside = getGateIntersectingPlayer(player, to);
+		if (inside == null || !visitedGateId.equals(inside.getId())) travel.endVisit();
 	}
 	
 	/**
