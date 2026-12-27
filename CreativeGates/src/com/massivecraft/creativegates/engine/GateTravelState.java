@@ -1,6 +1,8 @@
 package com.massivecraft.creativegates.engine;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -24,12 +26,17 @@ final class GateTravelState
 	 */
 	static final long LOOP_WINDOW_MILLIS = 10000L;
 	
-	/** How many times the same gate may be used within one streak. */
-	static final int LOOP_MAX_USES_PER_GATE = 2;
+	/** How many times in a row the same gate sequence may be travelled within one streak. */
+	static final int LOOP_MAX_REPEATS = 2;
+	
+	/** Longest gate sequence that is recognized as a loop. */
+	static final int LOOP_MAX_SEQUENCE_LENGTH = 32;
 	
 	private Long lastUseMillis = null;
 	private final Map<String, Long> blockedUntilByGate = new HashMap<>();
-	private final Map<String, Integer> streakUsesByGate = new HashMap<>();
+	
+	/** Gates entered in the current streak, oldest first. */
+	private final List<String> streakGateIds = new ArrayList<>();
 	private boolean loopMessageSent = false;
 	
 	/** Horizontal gate the player arrived inside of and has not left yet. */
@@ -50,7 +57,8 @@ final class GateTravelState
 	void recordUse(String gateId, long now)
 	{
 		this.expireStreak(now);
-		this.streakUsesByGate.merge(gateId, 1, Integer::sum);
+		this.streakGateIds.add(gateId);
+		if (this.streakGateIds.size() > LOOP_MAX_SEQUENCE_LENGTH * LOOP_MAX_REPEATS) this.streakGateIds.remove(0);
 		this.lastUseMillis = now;
 		this.pendingGateId = null;
 		this.arrivedInsideGateId = null;
@@ -126,13 +134,30 @@ final class GateTravelState
 	// -------------------------------------------- //
 	
 	/**
-	 * Whether using this gate again would continue a rapid loop. Counting per gate covers cycles of
-	 * any length (A-B-A-B as well as A-B-C-A-B-C).
+	 * Whether using this gate would start yet another repeat of the sequence just travelled, such as
+	 * A after A-B-A-B or after A-B-C-A-B-C. Revisiting a gate in a different order is not a loop.
 	 */
 	boolean isLooping(String gateId, long now)
 	{
 		this.expireStreak(now);
-		return this.streakUsesByGate.getOrDefault(gateId, 0) >= LOOP_MAX_USES_PER_GATE;
+		int size = this.streakGateIds.size();
+		for (int length = 1; length * LOOP_MAX_REPEATS <= size; length++)
+		{
+			if (!gateId.equals(this.streakGateIds.get(size - length))) continue;
+			if (this.endsWithRepeats(length)) return true;
+		}
+		return false;
+	}
+	
+	/** Whether the streak ends with {@link #LOOP_MAX_REPEATS} identical sequences of this length. */
+	private boolean endsWithRepeats(int length)
+	{
+		int size = this.streakGateIds.size();
+		for (int i = size - length * LOOP_MAX_REPEATS; i < size - length; i++)
+		{
+			if (!this.streakGateIds.get(i).equals(this.streakGateIds.get(i + length))) return false;
+		}
+		return true;
 	}
 	
 	/**
@@ -148,7 +173,7 @@ final class GateTravelState
 	private void expireStreak(long now)
 	{
 		if (this.lastUseMillis != null && now - this.lastUseMillis < LOOP_WINDOW_MILLIS) return;
-		this.streakUsesByGate.clear();
+		this.streakGateIds.clear();
 		this.loopMessageSent = false;
 	}
 	
