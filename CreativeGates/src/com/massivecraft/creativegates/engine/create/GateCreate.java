@@ -85,6 +85,8 @@ public final class GateCreate
 		String networkOwnerId = GateScopeUtil.resolveOwnerIdForCreate(player, scope, true);
 		if (networkOwnerId != null && networkOwnerId.isEmpty()) return false;
 		
+		if (!GateLimitUtil.checkNameLength(player, scope, networkOwnerId, pending.getNetworkId(), null, true)) return false;
+		
 		String creatorId = IdUtil.getId(player);
 		if (!GateLimitUtil.checkCanAdd(player, scope, networkOwnerId, pending.getNetworkId(), creatorId, null, true))
 		{

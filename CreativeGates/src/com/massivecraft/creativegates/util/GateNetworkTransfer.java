@@ -262,7 +262,9 @@ public final class GateNetworkTransfer
 		}
 		if (message)
 		{
-			MixinMessage.get().messageOne(actor, Txt.parse("<g>Moved <h>%d<g> gates to <h>%s<g> (<h>%s<g>).", moved, destScope.name(), GateScopeUtil.describeOwner(destScope, destOwnerId)));
+			// No owner given means the gates went to the actor; describeOwner needs the real id.
+			String ownerId = destOwnerId != null ? destOwnerId : GateScopeUtil.resolveOwnerIdForCreate(actor, destScope, false);
+			MixinMessage.get().messageOne(actor, Txt.parse("<g>Moved <h>%d<g> gates to <h>%s<g> (<h>%s<g>).", moved, destScope.name(), GateScopeUtil.describeOwner(destScope, ownerId)));
 		}
 		return moved;
 	}

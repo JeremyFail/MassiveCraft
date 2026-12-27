@@ -5,9 +5,12 @@ import com.massivecraft.creativegates.entity.GateScopeType;
 import com.massivecraft.creativegates.entity.UGate;
 import com.massivecraft.creativegates.integration.team.TeamBridge;
 import com.massivecraft.creativegates.integration.team.TeamBridgeRegistry;
+import com.massivecraft.massivecore.MassiveException;
 import com.massivecraft.massivecore.collections.MassiveList;
 import com.massivecraft.massivecore.mixin.MixinMessage;
+import com.massivecraft.massivecore.util.IdData;
 import com.massivecraft.massivecore.util.IdUtil;
+import com.massivecraft.massivecore.util.MUtil;
 import com.massivecraft.massivecore.util.Txt;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -15,6 +18,7 @@ import org.bukkit.permissions.Permissible;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Scope permission and owner-resolution helpers for create/convert.
@@ -227,6 +231,62 @@ public final class GateScopeUtil
 		}
 		
 		return teamId;
+	}
+	
+	/**
+	 * Turns a typed network owner (name or id) into the owner id to store.
+	 * Names must never be stored: gates only link when their owner ids are equal.
+	 *
+	 * @param scope Destination scope.
+	 * @param ownerArg Typed owner; null, "auto" or "me" means the acting player's own id.
+	 * @return Owner id, or null when it should be taken from the acting player or the scope has no owner.
+	 * @throws MassiveException If no such player or faction is known.
+	 */
+	public static String resolveOwnerArg(GateScopeType scope, String ownerArg) throws MassiveException
+	{
+		if (scope == null || !scope.requiresOwnerId()) return null;
+		if (ownerArg == null || ownerArg.equalsIgnoreCase("auto") || ownerArg.equalsIgnoreCase("me")) return null;
+		
+		boolean player = scope == GateScopeType.PLAYER;
+		String ownerId = player ? resolvePlayerId(ownerArg) : resolveTeamId(ownerArg);
+		if (ownerId == null)
+		{
+			throw new MassiveException().addMsg("<b>No %s found for <h>%s<b>.", player ? "player" : FactionTerm.get(), ownerArg);
+		}
+		return ownerId;
+	}
+	
+	/**
+	 * Id of a known player, by name or UUID.
+	 *
+	 * @param nameOrId Player name or UUID.
+	 * @return Player id, or null if unknown.
+	 */
+	public static String resolvePlayerId(String nameOrId)
+	{
+		if (nameOrId == null || nameOrId.isEmpty()) return null;
+		// Not IdUtil.getName: it returns unknown input as is, so faction ids would pass as players.
+		IdData data = IdUtil.getData(normalizeUuid(nameOrId));
+		if (data == null || data.getId() == null || !MUtil.isUuid(data.getId())) return null;
+		return data.getId();
+	}
+	
+	/**
+	 * Id of an existing faction/team, by name or id.
+	 *
+	 * @param nameOrId Faction/team name or id.
+	 * @return Team id, or null if unknown or no provider is available.
+	 */
+	public static String resolveTeamId(String nameOrId)
+	{
+		if (nameOrId == null || nameOrId.isEmpty() || !isFactionScopeAvailable()) return null;
+		return TeamBridgeRegistry.getActive().resolveTeamId(normalizeUuid(nameOrId));
+	}
+	
+	/** Ids are stored in lower case, so typed UUIDs must match that. Other text is unchanged. */
+	private static String normalizeUuid(String text)
+	{
+		return MUtil.isUuid(text) ? text.toLowerCase(Locale.ROOT) : text;
 	}
 	
 	/**

@@ -783,6 +783,15 @@ public class MConf extends Entity<MConf>
 		this.networkRenameXpLevels = networkRenameXpLevels;
 	}
 	
+	/** Max characters in a new network name; 0 = unlimited. Existing longer networks keep working. */
+	private int maxNetworkNameLength = 32;
+	public int getMaxNetworkNameLength() { return this.maxNetworkNameLength; }
+	public void setMaxNetworkNameLength(int maxNetworkNameLength)
+	{
+		this.changed(this.maxNetworkNameLength, maxNetworkNameLength);
+		this.maxNetworkNameLength = maxNetworkNameLength;
+	}
+	
 	/** When true, override mode also skips limit checks. */
 	private boolean overrideBypassesLimits = false;
 	public boolean isOverrideBypassesLimits() { return this.overrideBypassesLimits; }

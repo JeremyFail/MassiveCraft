@@ -3,9 +3,12 @@ package com.massivecraft.creativegates.entity;
 import com.massivecraft.massivecore.collections.MassiveSet;
 import com.massivecraft.massivecore.store.Entity;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Network-scoped use-access relations for PLAYER and FACTION identities.
@@ -18,6 +21,12 @@ public class UNetworkAccess extends Entity<UNetworkAccess>
 	
 	/** Prefix for team-id relation tokens. */
 	public static final transient String TEAM_PREFIX = "t:";
+	
+	/** Separates the parts of an entity id. Allowed in file names on all systems. */
+	private static final transient String ID_SEPARATOR = "~";
+	
+	/** Longest entity id. Most file systems allow 255 characters, including the file extension. */
+	private static final transient int MAX_ID_LENGTH = 150;
 	
 	// -------------------------------------------- //
 	// META
@@ -199,7 +208,9 @@ public class UNetworkAccess extends Entity<UNetworkAccess>
 	// -------------------------------------------- //
 	
 	/**
-	 * Stable entity id for a network identity.
+	 * Stable entity id for a network identity, e.g. {@code FACTION~<ownerId>~home}.
+	 * Ids become file names, so unsafe characters are escaped, and ids that would be too long
+	 * are shortened and end with a hash to stay unique.
 	 *
 	 * @param scope Scope type.
 	 * @param ownerId Owner id or null.
@@ -211,7 +222,21 @@ public class UNetworkAccess extends Entity<UNetworkAccess>
 		if (scope == null || networkId == null || networkId.isEmpty()) return null;
 		if (scope != GateScopeType.PLAYER && scope != GateScopeType.FACTION) return null;
 		String owner = ownerId != null ? ownerId : "_";
-		return scope.name() + "|" + owner + "|" + networkId.toLowerCase(Locale.ROOT);
+		String id = scope.name() + ID_SEPARATOR + escapeForFileName(owner) + ID_SEPARATOR + escapeForFileName(networkId.toLowerCase(Locale.ROOT));
+		if (id.length() <= MAX_ID_LENGTH) return id;
+		
+		String hash = UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)).toString();
+		return id.substring(0, MAX_ID_LENGTH - ID_SEPARATOR.length() - hash.length()) + ID_SEPARATOR + hash;
+	}
+	
+	/**
+	 * Escapes everything except ASCII letters, digits, {@code . - _} and {@code +} (space).
+	 * {@link #ID_SEPARATOR} is always escaped, so parts can not run into each other.
+	 */
+	private static String escapeForFileName(String raw)
+	{
+		// URLEncoder leaves * as is, but Windows does not allow it in file names.
+		return URLEncoder.encode(raw, StandardCharsets.UTF_8).replace("*", "%2A");
 	}
 	
 	/**

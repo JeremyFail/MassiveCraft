@@ -23,11 +23,9 @@ import com.massivecraft.massivecore.command.requirement.RequirementHasPerm;
 import com.massivecraft.massivecore.command.requirement.RequirementIsPlayer;
 import com.massivecraft.massivecore.command.type.store.TypeEntity;
 import com.massivecraft.massivecore.util.IdUtil;
-import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -101,10 +99,11 @@ public class CmdCgManageAccess extends MassiveCommand
 				msg("<b>Specify a relation, a player name, or %s name.", FactionTerm.get());
 				return;
 			}
-			String token = resolveRelationToken(relationArg, scope);
+			String token = mode == TypeAccessAction.REMOVE ? findListedToken(access, relationArg) : null;
+			if (token == null) token = resolveRelationToken(relationArg);
 			if (token == null)
 			{
-				msg("<b>Unknown relation <h>%s<b>.", relationArg);
+				msg("<b>No relation, player or %s found for <h>%s<b>.", FactionTerm.get(), relationArg);
 				return;
 			}
 			if (mode == TypeAccessAction.ADD)
@@ -160,45 +159,70 @@ public class CmdCgManageAccess extends MassiveCommand
 		}
 	}
 	
-	private String resolveRelationToken(String raw, GateScopeType scope)
+	/**
+	 * Resolves typed input to a relation token. Players and factions may be given by name or id,
+	 * with or without a prefix. Without a prefix, players are checked before factions.
+	 *
+	 * @param raw Typed input.
+	 * @return Token, or null if nothing matches.
+	 */
+	private static String resolveRelationToken(String raw)
 	{
-		if (raw == null) return null;
 		String t = raw.trim();
 		
 		GateTeamRelation rel = GateTeamRelation.parse(t);
-		if (rel != null)
-		{
-			return rel.name();
-		}
+		if (rel != null) return rel.name();
 		
-		if (t.toLowerCase(Locale.ROOT).startsWith(UNetworkAccess.PLAYER_PREFIX)
-			|| t.toLowerCase(Locale.ROOT).startsWith(UNetworkAccess.TEAM_PREFIX))
-		{
-			return UNetworkAccess.normalizeToken(t);
-		}
+		String player = withoutPrefix(t, "player:", UNetworkAccess.PLAYER_PREFIX);
+		if (player != null) return resolvePlayerToken(player);
 		
-		String playerId = IdUtil.getId(t);
-		if (playerId != null)
+		// The configured term is accepted too, since that is how entries are displayed.
+		String team = withoutPrefix(t, "faction:", "team:", FactionTerm.get() + ":", UNetworkAccess.TEAM_PREFIX);
+		if (team != null) return resolveTeamToken(team);
+		
+		String token = resolvePlayerToken(t);
+		return token != null ? token : resolveTeamToken(t);
+	}
+	
+	private static String resolvePlayerToken(String nameOrId)
+	{
+		String id = GateScopeUtil.resolvePlayerId(nameOrId);
+		return id != null ? UNetworkAccess.playerToken(id) : null;
+	}
+	
+	private static String resolveTeamToken(String nameOrId)
+	{
+		String id = GateScopeUtil.resolveTeamId(nameOrId);
+		return id != null ? UNetworkAccess.teamToken(id) : null;
+	}
+	
+	/**
+	 * Finds an entry already on the list, by its displayed text, token or bare id.
+	 * Lets entries be removed even when the player or faction can no longer be looked up.
+	 */
+	private static String findListedToken(UNetworkAccess access, String raw)
+	{
+		String t = raw.trim();
+		for (String token : access.getUseRelations())
 		{
-			Player online = IdUtil.getPlayer(playerId);
-			if (online != null || IdUtil.getName(playerId) != null)
+			if (token.equalsIgnoreCase(t)
+				|| describeToken(token).equalsIgnoreCase(t)
+				|| token.equalsIgnoreCase(UNetworkAccess.PLAYER_PREFIX + t)
+				|| token.equalsIgnoreCase(UNetworkAccess.TEAM_PREFIX + t))
 			{
-				return UNetworkAccess.playerToken(playerId);
+				return token;
 			}
 		}
-		
-		TeamBridge bridge = TeamBridgeRegistry.getActive();
-		if (bridge != null && bridge.isAvailable())
+		return null;
+	}
+	
+	/** Text after the first matching prefix (case-insensitive), or null if none match. */
+	private static String withoutPrefix(String text, String... prefixes)
+	{
+		for (String prefix : prefixes)
 		{
-			String lookup = t;
-			if (t.regionMatches(true, 0, "faction:", 0, 8) || t.regionMatches(true, 0, "team:", 0, 5))
-			{
-				lookup = t.substring(t.indexOf(':') + 1).trim();
-			}
-			String teamId = bridge.resolveTeamId(lookup);
-			if (teamId != null) return UNetworkAccess.teamToken(teamId);
+			if (text.regionMatches(true, 0, prefix, 0, prefix.length())) return text.substring(prefix.length()).trim();
 		}
-		
 		return null;
 	}
 	
@@ -216,7 +240,7 @@ public class CmdCgManageAccess extends MassiveCommand
 			String id = token.substring(UNetworkAccess.TEAM_PREFIX.length());
 			TeamBridge bridge = TeamBridgeRegistry.getActive();
 			String name = bridge != null ? bridge.getTeamDisplayName(id) : null;
-			return "team:" + (name != null ? name : id);
+			return FactionTerm.get() + ":" + (name != null ? name : id);
 		}
 		return token;
 	}

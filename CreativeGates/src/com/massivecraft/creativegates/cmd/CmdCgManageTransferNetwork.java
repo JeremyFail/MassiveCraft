@@ -8,6 +8,7 @@ import com.massivecraft.creativegates.entity.UGate;
 import com.massivecraft.creativegates.entity.UGateColl;
 import com.massivecraft.creativegates.util.GateLookUtil;
 import com.massivecraft.creativegates.util.GateNetworkTransfer;
+import com.massivecraft.creativegates.util.GateScopeUtil;
 import com.massivecraft.massivecore.MassiveException;
 import com.massivecraft.massivecore.collections.MassiveList;
 import com.massivecraft.massivecore.command.MassiveCommand;
@@ -58,12 +59,7 @@ public class CmdCgManageTransferNetwork extends MassiveCommand
 			return;
 		}
 		
-		String ownerId = ownerArg;
-		if (ownerArg != null && (ownerArg.equalsIgnoreCase("auto") || ownerArg.equalsIgnoreCase("me")))
-		{
-			ownerId = null;
-		}
-		
+		String ownerId = GateScopeUtil.resolveOwnerArg(scope, ownerArg);
 		GateNetworkTransfer.transferWholeNetwork(this.me, gate, scope, ownerId, true);
 	}
 }

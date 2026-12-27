@@ -1,6 +1,7 @@
 package com.massivecraft.creativegates.ui;
 
 import com.massivecraft.creativegates.entity.GateScopeType;
+import com.massivecraft.creativegates.entity.MConf;
 import com.massivecraft.creativegates.entity.UGate;
 import com.massivecraft.creativegates.entity.UGateColl;
 import com.massivecraft.creativegates.gate.GateSetting;
@@ -341,6 +342,11 @@ public final class GateManageDialog
 			? Txt.parse("\n<k>Cost: <h>%d <k>XP level%s.", cost, cost == 1 ? "" : "s")
 			: "";
 		
+		// The field must fit the current name, which may be older and longer than the limit.
+		String currentName = String.valueOf(gate.getNetworkId());
+		int nameLimit = MConf.get().getMaxNetworkNameLength();
+		int fieldLength = Math.max(nameLimit > 0 ? nameLimit : 64, currentName.length());
+		
 		MDialog.open(player, MDialog.builder()
 			.title("<h>Change Network")
 			.bodyPlain(Txt.parse(
@@ -351,8 +357,8 @@ public final class GateManageDialog
 			.canCloseWithEscape(true)
 			.onClose(p -> open(p, gate))
 			.input(MDialogInputText.of(NETWORK_NAME_KEY, "Network name")
-				.initial(String.valueOf(gate.getNetworkId()))
-				.maxLength(64)
+				.initial(currentName)
+				.maxLength(fieldLength)
 				.width(SETTING_WIDTH))
 			.type(MDialogTypeConfirmation.of(
 				MDialogButton.of("save", "Save")

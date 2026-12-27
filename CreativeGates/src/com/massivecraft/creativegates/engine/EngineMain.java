@@ -1229,7 +1229,7 @@ public class EngineMain extends Engine
 				// ... we are trying to manage ...
 				if (!EngineGateOverride.canManage(player, currentGate))
 				{
-					message = Txt.parse("<b>... you may not manage that gate.");
+					message = Txt.parse("<b>You may not manage that gate.");
 					MixinMessage.get().messageOne(player, message);
 					return;
 				}

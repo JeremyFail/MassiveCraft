@@ -139,6 +139,35 @@ public final class GateLimitUtil
 		return true;
 	}
 	
+	/**
+	 * Validates the length of a network name. Applies to everyone, including actors who bypass limits.
+	 * Networks that already exist are always allowed, so older networks with long names can still grow.
+	 *
+	 * @param sender Actor (for messaging).
+	 * @param scope Destination scope.
+	 * @param networkOwnerId Destination owner or null.
+	 * @param networkId Destination network name.
+	 * @param excludeGate Gate being moved, or null for create.
+	 * @param messageOnFail Whether to message the actor.
+	 * @return True if allowed.
+	 */
+	public static boolean checkNameLength(
+		CommandSender sender,
+		GateScopeType scope,
+		String networkOwnerId,
+		String networkId,
+		UGate excludeGate,
+		boolean messageOnFail
+	)
+	{
+		int max = MConf.get().getMaxNetworkNameLength();
+		if (max <= 0 || networkId == null || networkId.length() <= max) return true;
+		if (networkExists(scope, networkOwnerId, networkId, excludeGate)) return true;
+		
+		fail(sender, messageOnFail, "Network names can be at most " + max + " characters. That one is " + networkId.length() + ".");
+		return false;
+	}
+	
 	private static void fail(CommandSender sender, boolean message, String text)
 	{
 		if (!message || sender == null) return;

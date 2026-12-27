@@ -139,6 +139,8 @@ public final class GateNetworkRename
 		
 		GateScopeType scope = gate.getScopeType();
 		String ownerId = gate.getNetworkOwnerId();
+		if (!GateLimitUtil.checkNameLength(player, scope, ownerId, newName, gate, message)) return false;
+		
 		String creatorId = GateLimitUtil.creatorIdOf(player);
 		if (!GateLimitUtil.checkCanAdd(player, scope, ownerId, newName, creatorId, gate, message))
 		{
