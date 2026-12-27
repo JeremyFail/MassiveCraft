@@ -56,6 +56,7 @@ import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.util.BoundingBox;
@@ -488,15 +489,9 @@ public class EngineMain extends Engine
 		return found;
 	}
 	
-	private static final Map<UUID, Long> RECENT_GATE_USE_BY_PLAYER = new ConcurrentHashMap<>();
+	private static final Map<UUID, GateTravelState> GATE_TRAVEL_BY_PLAYER = new ConcurrentHashMap<>();
 	private static final Map<UUID, Vector> PEAK_HORIZONTAL_GATE_VELOCITY = new ConcurrentHashMap<>();
 	private static final Set<UUID> HORIZONTAL_LAUNCH_AIRBORNE = ConcurrentHashMap.newKeySet();
-	private static final Set<UUID> HORIZONTAL_GATE_SUPPRESS_UNTIL_EXIT = ConcurrentHashMap.newKeySet();
-	/** After leaving a horizontal portal, block re-entry briefly (avoids climb-out bobbing re-triggering). */
-	private static final Map<UUID, Long> HORIZONTAL_GATE_EXIT_COOLDOWN_UNTIL = new ConcurrentHashMap<>();
-	private static final long GATE_USE_DEBOUNCE_MILLIS = 250L;
-	private static final long POST_GATE_PORTAL_SUPPRESS_MILLIS = 1000L;
-	private static final long HORIZONTAL_GATE_EXIT_COOLDOWN_MILLIS = 2500L;
 	
 	/** Minimum current speed (blocks/tick) required to launch; below this uses exit teleport. */
 	private static final double MIN_LAUNCH_ENTRY_SPEED = 0.55;
@@ -519,17 +514,24 @@ public class EngineMain extends Engine
 		}
 	}
 	
-	/**
-	 * Check if a player has recently used a creative gate.
-	 * 
-	 * @param player The player to check.
-	 * @return True if the player has recently used a creative gate, false otherwise.
-	 */
-	private static boolean wasRecentCreativeGateTransport(Player player)
+	private static GateTravelState getTravelState(Player player)
 	{
-		Long recent = RECENT_GATE_USE_BY_PLAYER.get(player.getUniqueId());
-		if (recent == null) return false;
-		return (System.currentTimeMillis() - recent) < POST_GATE_PORTAL_SUPPRESS_MILLIS;
+		return GATE_TRAVEL_BY_PLAYER.computeIfAbsent(player.getUniqueId(), id -> new GateTravelState());
+	}
+	
+	/**
+	 * Clears per-player gate tracking on quit. {@link #HORIZONTAL_LAUNCH_AIRBORNE} is kept on purpose:
+	 * a player who relogs mid-launch still needs fall protection, and it clears itself on landing.
+	 *
+	 * @param event The player quit event.
+	 */
+	@EventHandler(priority = EventPriority.MONITOR)
+	public void clearGateTravel(PlayerQuitEvent event)
+	{
+		UUID playerId = event.getPlayer().getUniqueId();
+		GATE_TRAVEL_BY_PLAYER.remove(playerId);
+		PEAK_HORIZONTAL_GATE_VELOCITY.remove(playerId);
+		EngineGateMobs.clearRecentGateUse(playerId);
 	}
 	
 	/**
@@ -543,20 +545,19 @@ public class EngineMain extends Engine
 	{
 		if (ugate == null) return false;
 		
-		UUID playerId = player.getUniqueId();
-		if (HORIZONTAL_GATE_SUPPRESS_UNTIL_EXIT.contains(playerId))
+		GateTravelState travel = getTravelState(player);
+		String gateId = ugate.getId();
+		long now = System.currentTimeMillis();
+		
+		// Arrived inside this gate and has not left it yet. Matters for mounts and leashed mobs,
+		// which get here without going through handleHorizontalGateMove.
+		if (travel.hasArrivedInside(gateId))
 		{
-			UGate inGate = getGateAtPlayer(player);
-			if (inGate != null && inGate.getOrientation().isHorizontal())
-			{
-				return false;
-			}
-			HORIZONTAL_GATE_SUPPRESS_UNTIL_EXIT.remove(playerId);
+			if (getGateAtPlayer(player) == ugate) return false;
+			travel.clearArrivedInside();
 		}
 		
-		long now = System.currentTimeMillis();
-		Long recent = RECENT_GATE_USE_BY_PLAYER.get(playerId);
-		if (recent != null && (now - recent) < GATE_USE_DEBOUNCE_MILLIS) return false;
+		if (travel.isDebounced(now)) return false;
 		
 		if (!ugate.isIntact())
 		{
@@ -595,27 +596,39 @@ public class EngineMain extends Engine
 			return false;
 		}
 		
+		if (MConf.get().handleExploitGateLoops && travel.isLooping(gateId, now))
+		{
+			if (travel.takeLoopMessage())
+			{
+				String message = Txt.parse("<i>You are looping through gates too quickly. Step out and wait a moment before using this gate again.");
+				MixinMessage.get().messageOne(player, message);
+			}
+			return false;
+		}
+		
 		HorizontalEntryContext entryContext = null;
 		if (ugate.getOrientation().isHorizontal() && MConf.get().isHorizontalGatesPreserveVelocity())
 		{
 			entryContext = resolveHorizontalEntryContext(player);
 		}
 		Location sourceLocation = player.getLocation().clone();
-		boolean transported = ugate.transport(player, entryContext, sourceLocation);
-		if (transported)
+		UGate destination = ugate.transport(player, entryContext, sourceLocation);
+		if (destination == null) return false;
+		
+		long usedMillis = System.currentTimeMillis();
+		travel.recordUse(gateId, usedMillis);
+		if (destination.getOrientation().isHorizontal())
 		{
-			RECENT_GATE_USE_BY_PLAYER.put(playerId, System.currentTimeMillis());
-			player.setPortalCooldown(300);
-			if (ugate.isAllowMobs() || ugate.isAllowVehicles())
-			{
-				EngineGateMobs.markRecentGateUse(player);
-			}
-			if (ugate.getOrientation().isHorizontal())
-			{
-				HORIZONTAL_GATE_SUPPRESS_UNTIL_EXIT.add(playerId);
-			}
+			boolean inside = getGateAtPlayer(player) == destination;
+			travel.recordArrival(destination.getId(), inside, usedMillis);
 		}
-		return transported;
+		
+		player.setPortalCooldown(300);
+		if (ugate.isAllowMobs() || ugate.isAllowVehicles())
+		{
+			EngineGateMobs.markRecentGateUse(player);
+		}
+		return true;
 	}
 	
 	/**
@@ -779,12 +792,15 @@ public class EngineMain extends Engine
 	/**
 	 * Horizontal gate move handling: detects exit (to start cooldown) and only allows use when the
 	 * player clearly moves from outside the portal into it (not when climbing out and dipping back).
+	 * Cooldowns only apply to the gate that was left or arrived at, never to other gates.
 	 *
 	 * @return {@code true} if this move should not call {@link #tryUseGate}.
 	 */
 	private static boolean handleHorizontalGateMove(Player player, PlayerMoveEvent event, UGate ugate)
 	{
-		UUID playerId = player.getUniqueId();
+		GateTravelState travel = getTravelState(player);
+		String gateId = ugate.getId();
+		long now = System.currentTimeMillis();
 		Location to = event.getTo();
 		
 		UGate fromGate = getGateIntersectingPlayer(player, event.getFrom());
@@ -793,33 +809,26 @@ public class EngineMain extends Engine
 		// Leaving portal fluid: start re-entry cooldown so swimming up/out does not immediately re-fire.
 		if (fromGate == ugate && toGate != ugate)
 		{
-			HORIZONTAL_GATE_EXIT_COOLDOWN_UNTIL.put(playerId, System.currentTimeMillis() + HORIZONTAL_GATE_EXIT_COOLDOWN_MILLIS);
+			travel.recordExit(gateId, now);
 			return true;
 		}
 		
-		if (isHorizontalGateExitCooldownActive(playerId)) return true;
+		if (travel.isBlocked(gateId, now)) return true;
 		
-		if (wasRecentCreativeGateTransport(player)) return true;
-		
-		// Still inside at the start of this move - not a fresh entry.
-		if (fromGate == ugate) return true;
+		// Still inside at the start of this move - not a fresh entry, unless the entry is waiting on the debounce.
+		if (fromGate == ugate) return !travel.takePending(gateId, now);
 		
 		// Must end the tick inside this gate (outside -> inside), not a grazing path sample.
 		if (toGate != ugate) return true;
 		
-		return false;
-	}
-	
-	private static boolean isHorizontalGateExitCooldownActive(UUID playerId)
-	{
-		Long until = HORIZONTAL_GATE_EXIT_COOLDOWN_UNTIL.get(playerId);
-		if (until == null) return false;
-		if (System.currentTimeMillis() >= until)
+		// Entered right after using another gate: use this one as soon as the debounce ends.
+		if (travel.isDebounced(now))
 		{
-			HORIZONTAL_GATE_EXIT_COOLDOWN_UNTIL.remove(playerId);
-			return false;
+			travel.setPending(gateId);
+			return true;
 		}
-		return true;
+		
+		return false;
 	}
 	
 	/**

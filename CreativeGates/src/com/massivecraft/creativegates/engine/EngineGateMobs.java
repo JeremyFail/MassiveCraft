@@ -45,6 +45,14 @@ public class EngineGateMobs extends Engine
 	}
 
 	/**
+	 * Forgets the recent gate use of an entity that is leaving the server.
+	 */
+	static void clearRecentGateUse(UUID entityId)
+	{
+		RECENT_GATE_USE_BY_ENTITY.remove(entityId);
+	}
+
+	/**
 	 * Attempts to send a non-player entity (wandering mob or eligible vehicle) through a gate.
 	 *
 	 * @param entity The entity to transport.

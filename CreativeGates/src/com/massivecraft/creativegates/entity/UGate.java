@@ -820,7 +820,7 @@ public class UGate extends Entity<UGate>
 	 */
 	public boolean transport(Player player)
 	{
-		return this.transport(player, null, null);
+		return this.transport(player, null, null) != null;
 	}
 	
 	/**
@@ -829,15 +829,16 @@ public class UGate extends Entity<UGate>
 	 * @param player The player to transport.
 	 * @param entryContext Velocity and launch eligibility for horizontal gates, or null.
 	 * @param sourceLocation Where the player entered; used to return them if the exit is blocked.
+	 * @return The gate the player arrived at, or null if they were not teleported.
 	 */
-	public boolean transport(Player player, HorizontalEntryContext entryContext, Location sourceLocation)
+	public UGate transport(Player player, HorizontalEntryContext entryContext, Location sourceLocation)
 	{
-		if (!this.ensureFactionUsable(player)) return false;
+		if (!this.ensureFactionUsable(player)) return null;
 		
 		if (this.getScopeType() == GateScopeType.FACTION && !GateAccessUtil.isFactionLandOk(this))
 		{
 			MixinMessage.get().messageOne(player, Txt.parse("<b>This gate is not in %s land and cannot be used.", FactionTerm.get()));
-			return false;
+			return null;
 		}
 		
 		if (this.isAllowMobs() && GateEntityTeleport.hasMobEntourage(player)
@@ -902,7 +903,7 @@ public class UGate extends Entity<UGate>
 				{
 					this.applyLaunch(player, launchPlan);
 				}
-				return true;
+				return ugate;
 			}
 			catch (TeleporterException e)
 			{
@@ -920,7 +921,7 @@ public class UGate extends Entity<UGate>
 			message = Txt.parse("<i>This gate does not seem to lead anywhere.");
 		}
 		MixinMessage.get().messageOne(player, message);
-		return false;
+		return null;
 	}
 
 	/**
@@ -929,9 +930,9 @@ public class UGate extends Entity<UGate>
 	 * 
 	 * @param player The player to transport.
 	 * @param sourceLocation The location the player entered from.
-	 * @return True if the player was teleported.
+	 * @return The gate the player arrived at, or null if they were not teleported.
 	 */
-	private boolean transportPlayerWithEntourage(Player player, Location sourceLocation)
+	private UGate transportPlayerWithEntourage(Player player, Location sourceLocation)
 	{
 		boolean bringMobs = this.isAllowMobs() && GateEntityTeleport.hasMobEntourage(player);
 		boolean bringVehicles = this.isAllowVehicles() && GateEntityTeleport.hasNonLivingVehicle(player);
@@ -982,7 +983,7 @@ public class UGate extends Entity<UGate>
 
 			this.setUsedMillis(System.currentTimeMillis());
 			this.fxKitUse(player);
-			return true;
+			return ugate;
 		}
 
 		if (!triedAny && skippedLand)
@@ -993,7 +994,7 @@ public class UGate extends Entity<UGate>
 		{
 			MixinMessage.get().messageOne(player, Txt.parse("<i>This gate does not seem to lead anywhere."));
 		}
-		return false;
+		return null;
 	}
 
 	/**

@@ -650,6 +650,14 @@ public class MConf extends Entity<MConf>
 	}
 	
 	// -------------------------------------------- //
+	// EXPLOITS
+	// -------------------------------------------- //
+	
+	// Stop players from being trapped in an endless gate loop (e.g. a gate exit placed above another gate).
+	// When true, the same gate can only be used twice in rapid succession before it stops teleporting.
+	public boolean handleExploitGateLoops = true;
+	
+	// -------------------------------------------- //
 	// NETWORK SCOPE & LIMITS
 	// -------------------------------------------- //
 	
