@@ -21,10 +21,10 @@ final class GateTravelState
 	static final long EXIT_BLOCK_MILLIS = 2500L;
 	
 	/**
-	 * Gate uses closer together than this belong to the same streak. Longer than a fall through the
-	 * full world height, so a drop between gates cannot reset the streak.
+	 * Gate uses closer together than this belong to the same streak. Covers falls of up to roughly
+	 * 295 blocks between gates; a longer drop resets the streak.
 	 */
-	static final long LOOP_WINDOW_MILLIS = 10000L;
+	static final long LOOP_WINDOW_MILLIS = 6000L;
 	
 	/** How many times in a row the same gate sequence may be travelled within one streak. */
 	static final int LOOP_MAX_REPEATS = 2;
