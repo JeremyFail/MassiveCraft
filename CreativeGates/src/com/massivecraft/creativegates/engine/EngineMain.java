@@ -396,24 +396,6 @@ public class EngineMain extends Engine
 	}
 	
 	/**
-	 * Get the gate at a location only when standing in portal content (water/lava/portal blocks).
-	 * Frame blocks do not count.
-	 * 
-	 * @param location The location to get the gate for.
-	 * @return The gate at the location, or null if there is no gate content here.
-	 */
-	public static UGate getGateAtContent(Location location)
-	{
-		Block block = location.getBlock();
-		if (isGateContentBlock(block)) return UGate.get(block);
-		
-		block = location.clone().subtract(0, 1, 0).getBlock();
-		if (isGateContentBlock(block)) return UGate.get(block);
-		
-		return null;
-	}
-	
-	/**
 	 * Check if a block is part of a gate's interior content (fluids, real portal, display fills, or particle fills).
 	 * 
 	 * @param block The block to check.
@@ -464,8 +446,8 @@ public class EngineMain extends Engine
 		
 		int minX = (int) Math.floor(location.getX() - halfWidth);
 		int maxX = (int) Math.floor(location.getX() + halfWidth);
-		// Include one block below feet so solid ice platforms (stand-on) still count.
-		int minY = (int) Math.floor(location.getY()) - 1;
+		// No fill is solid, so standing level with the top of a floor gate (on its frame) is not touching it.
+		int minY = (int) Math.floor(location.getY());
 		int maxY = (int) Math.floor(location.getY() + height);
 		int minZ = (int) Math.floor(location.getZ() - halfWidth);
 		int maxZ = (int) Math.floor(location.getZ() + halfWidth);
@@ -622,6 +604,10 @@ public class EngineMain extends Engine
 		{
 			String message = Txt.parse("<i>You are looping through gates too quickly. Step out and wait a moment before using this gate again.");
 			MixinMessage.get().messageOne(player, message);
+			
+			// The gate would have caught this fall if not for the loop guard. Other refusals must not
+			// break falls, or an unusable gate would work as a free landing pad.
+			travel.startSafeFall();
 			return false;
 		}
 		
@@ -633,6 +619,9 @@ public class EngineMain extends Engine
 		Location sourceLocation = player.getLocation().clone();
 		UGate destination = ugate.transport(player, entryContext, sourceLocation);
 		if (destination == null) return false;
+		
+		// Teleporting keeps the fall distance, which would hurt the player on arrival.
+		player.setFallDistance(0);
 		
 		long usedMillis = System.currentTimeMillis();
 		travel.recordUse(gateId, usedMillis);
@@ -652,13 +641,14 @@ public class EngineMain extends Engine
 	
 	/**
 	 * Marks a player as airborne from a horizontal gate launch. Fall distance is reset each tick
-	 * until they land, similar to bouncing off a slime block.
+	 * until they land, similar to bouncing off a slime block. The gate also ignores them until then.
 	 *
 	 * @param player The launched player.
 	 */
 	public static void markHorizontalLaunchAirborne(Player player)
 	{
 		HORIZONTAL_LAUNCH_AIRBORNE.add(player.getUniqueId());
+		getTravelState(player).startLaunch(System.currentTimeMillis());
 		player.setFallDistance(0);
 	}
 	
@@ -743,8 +733,6 @@ public class EngineMain extends Engine
 		{
 			gate = getGateIntersectingPlayer(player, cursor);
 			if (gate != null) return gate;
-			gate = getGateAtContent(cursor);
-			if (gate != null) return gate;
 			cursor.add(step);
 		}
 		return null;
@@ -756,7 +744,8 @@ public class EngineMain extends Engine
 	
 	/**
 	 * Tracks peak velocity while a player is inside a horizontal gate so ground contact does not
-	 * erase the momentum used for the launch calculation.
+	 * erase the momentum used for the launch calculation. Outside a gate only the latest move is
+	 * kept, since the move that enters the gate can be cut short by the ground below it.
 	 *
 	 * @param event The player move event.
 	 */
@@ -767,14 +756,14 @@ public class EngineMain extends Engine
 		
 		Player player = event.getPlayer();
 		UGate gate = getGateOnMovePath(event);
+		Vector sample = sampleMoveVelocity(event);
+		UUID playerId = player.getUniqueId();
 		if (gate == null || !gate.getOrientation().isHorizontal())
 		{
-			PEAK_HORIZONTAL_GATE_VELOCITY.remove(player.getUniqueId());
+			PEAK_HORIZONTAL_GATE_VELOCITY.put(playerId, sample);
 			return;
 		}
 		
-		Vector sample = sampleMoveVelocity(event);
-		UUID playerId = player.getUniqueId();
 		Vector peak = PEAK_HORIZONTAL_GATE_VELOCITY.get(playerId);
 		if (peak == null || sample.lengthSquared() > peak.lengthSquared())
 		{
@@ -853,16 +842,14 @@ public class EngineMain extends Engine
 		// Still inside at the start of this move - not a fresh entry, unless the entry is waiting on the debounce.
 		if (fromGate == ugate) return !travel.takePending(gateId, now);
 		
-		// Must end the tick inside this gate (outside -> inside), not a grazing path sample.
-		if (toGate != ugate) return true;
-		
 		// Entered right after using another gate: use this one as soon as the debounce ends.
 		if (travel.isDebounced(now))
 		{
-			travel.setPending(gateId);
+			if (toGate == ugate) travel.setPending(gateId);
 			return true;
 		}
 		
+		// Either ended the move inside, or fell fast enough to pass all the way through in one move.
 		return false;
 	}
 	
@@ -884,6 +871,33 @@ public class EngineMain extends Engine
 	}
 	
 	/**
+	 * Cancels the fall damage of a player whose gate was refused by the loop guard.
+	 *
+	 * @param event The entity damage event.
+	 */
+	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+	public void preventLoopGuardFallDamage(EntityDamageEvent event)
+	{
+		if (!(event.getEntity() instanceof Player player)) return;
+		if (event.getCause() != DamageCause.FALL) return;
+		
+		GateTravelState travel = GATE_TRAVEL_BY_PLAYER.get(player.getUniqueId());
+		if (travel != null && travel.takeSafeFall()) event.setCancelled(true);
+	}
+	
+	/**
+	 * Ends the loop guard's fall protection once the player has landed.
+	 *
+	 * @param event The player move event.
+	 */
+	@EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+	public void endLoopGuardSafeFall(PlayerMoveEvent event)
+	{
+		GateTravelState travel = GATE_TRAVEL_BY_PLAYER.get(event.getPlayer().getUniqueId());
+		if (travel != null) travel.updateSafeFall(event.getPlayer().isOnGround());
+	}
+	
+	/**
 	 * Resets fall distance while airborne from a horizontal launch, like landing on a slime block.
 	 * Protection ends on first ground contact so later falls behave normally.
 	 *
@@ -896,9 +910,12 @@ public class EngineMain extends Engine
 		UUID playerId = player.getUniqueId();
 		if (!HORIZONTAL_LAUNCH_AIRBORNE.contains(playerId)) return;
 		
-		if (player.isOnGround())
+		GateTravelState travel = getTravelState(player);
+		long now = System.currentTimeMillis();
+		if (player.isOnGround() && !travel.isTakingOff(now))
 		{
 			HORIZONTAL_LAUNCH_AIRBORNE.remove(playerId);
+			travel.endLaunch(now);
 			player.setFallDistance(0);
 			return;
 		}

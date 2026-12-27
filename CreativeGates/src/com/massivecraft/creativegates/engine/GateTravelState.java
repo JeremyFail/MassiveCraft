@@ -17,6 +17,12 @@ final class GateTravelState
 	/** After arriving at a horizontal gate, how long that gate ignores the player. */
 	static final long ARRIVAL_BLOCK_MILLIS = 1000L;
 	
+	/** Longest time a momentum launch keeps its gate blocked if the player never lands. */
+	static final long LAUNCH_BLOCK_MAX_MILLIS = 5000L;
+	
+	/** Right after a launch the player can still be flagged as on the ground from before it. */
+	static final long LAUNCH_TAKEOFF_MILLIS = 250L;
+	
 	/** After leaving a horizontal gate, how long that gate ignores the player (climb-out bobbing). */
 	static final long EXIT_BLOCK_MILLIS = 2500L;
 	
@@ -50,6 +56,17 @@ final class GateTravelState
 	private String lastAttemptGateId = null;
 	private long lastAttemptMillis = 0L;
 	
+	/** The loop guard refused a gate, so the fall the player is in must not hurt them. */
+	private boolean safeFall = false;
+	private boolean safeFallGrounded = false;
+	
+	/** Horizontal gate the player last arrived at. */
+	private String arrivalGateId = null;
+	
+	/** Horizontal gate that launched the player, until they land. */
+	private String launchGateId = null;
+	private long launchMillis = 0L;
+	
 	/** Horizontal gate the player arrived inside of and has not left yet. */
 	private String arrivedInsideGateId = null;
 	
@@ -75,6 +92,42 @@ final class GateTravelState
 		this.arrivedInsideGateId = null;
 		this.visitedGateId = null;
 		this.lastAttemptGateId = null;
+		this.safeFall = false;
+		this.arrivalGateId = null;
+		this.launchGateId = null;
+	}
+	
+	// -------------------------------------------- //
+	// SAFE FALL
+	// -------------------------------------------- //
+	
+	void startSafeFall()
+	{
+		this.safeFall = true;
+		this.safeFallGrounded = false;
+	}
+	
+	/**
+	 * Uses up the protection.
+	 *
+	 * @return True if the fall damage should be cancelled.
+	 */
+	boolean takeSafeFall()
+	{
+		boolean ret = this.safeFall;
+		this.safeFall = false;
+		return ret;
+	}
+	
+	/**
+	 * Ends the protection on the second move on the ground. Fall damage is dealt after the move
+	 * event of the landing itself, so the first one is too early.
+	 */
+	void updateSafeFall(boolean onGround)
+	{
+		if (!this.safeFall || !onGround) return;
+		if (this.safeFallGrounded) this.safeFall = false;
+		this.safeFallGrounded = true;
 	}
 	
 	// -------------------------------------------- //
@@ -116,6 +169,7 @@ final class GateTravelState
 	
 	boolean isBlocked(String gateId, long now)
 	{
+		if (gateId.equals(this.launchGateId) && now - this.launchMillis < LAUNCH_BLOCK_MAX_MILLIS) return true;
 		Long until = this.blockedUntilByGate.get(gateId);
 		return until != null && now < until;
 	}
@@ -124,6 +178,31 @@ final class GateTravelState
 	{
 		this.block(gateId, now, ARRIVAL_BLOCK_MILLIS);
 		this.arrivedInsideGateId = inside ? gateId : null;
+		this.arrivalGateId = gateId;
+	}
+	
+	/**
+	 * The gate the player arrived at is launching them, so coming back down must not use it.
+	 */
+	void startLaunch(long now)
+	{
+		this.launchGateId = this.arrivalGateId;
+		this.launchMillis = now;
+	}
+	
+	boolean isTakingOff(long now)
+	{
+		return this.launchGateId != null && now - this.launchMillis < LAUNCH_TAKEOFF_MILLIS;
+	}
+	
+	/**
+	 * The launched player landed. The gate stays blocked a moment longer so they can find their feet.
+	 */
+	void endLaunch(long now)
+	{
+		if (this.launchGateId == null) return;
+		this.block(this.launchGateId, now, ARRIVAL_BLOCK_MILLIS);
+		this.launchGateId = null;
 	}
 	
 	void recordExit(String gateId, long now)

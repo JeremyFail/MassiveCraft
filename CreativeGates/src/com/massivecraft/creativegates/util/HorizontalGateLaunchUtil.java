@@ -45,6 +45,18 @@ public class HorizontalGateLaunchUtil
 	private static final double LAUNCH_ORIGIN_BELOW_PORTAL = 2.0;
 	private static final double LAUNCH_ORIGIN_ABOVE_PORTAL = 2.0;
 	
+	/**
+	 * How far from the portal to aim when the exit is in the block beside it. Keeps the whole player
+	 * (0.3 to each side) within that block.
+	 */
+	private static final double LANDING_RIM_DISTANCE = 0.7;
+	
+	/** How far the player's center must land from the portal: half their width plus a small margin. */
+	private static final double LANDING_CLEARANCE = 0.4;
+	
+	/** Flattest upward launch (degrees) allowed when a steeper one would land back in the portal. */
+	private static final int SHALLOWEST_UP_LAUNCH_ANGLE = 10;
+	
 	/** Downward acceleration per tick (Minecraft-like gravity). */
 	private static final double GRAVITY_PER_TICK = 0.08;
 	
@@ -178,6 +190,8 @@ public class HorizontalGateLaunchUtil
 		BlockFace exitFace = resolveExitFace(portalCenter, exitLoc, contentBlocks);
 		if (exitFace == null) return null;
 		
+		exitLoc = getLandingTarget(exitLoc, contentBlocks);
+		
 		Vector horizontalDir = getHorizontalDirectionForFace(exitFace, portalCenter, exitLoc, exitPs);
 		if (horizontalDir == null) return null;
 		
@@ -195,6 +209,47 @@ public class HorizontalGateLaunchUtil
 		launchLoc.setPitch(0f);
 		
 		return new LaunchPlan(PS.valueOf(launchLoc), launchDirection.clone().multiply(entrySpeed));
+	}
+	
+	/**
+	 * Moves an exit marker that is right beside the portal to the far side of its own block, so a
+	 * slightly short landing does not end up on the rim. Other exits are returned unchanged.
+	 *
+	 * @param exitLoc Exit marker location.
+	 * @param contentBlocks Portal interior blocks.
+	 * @return Location to aim the launch at.
+	 */
+	private static Location getLandingTarget(Location exitLoc, List<Block> contentBlocks)
+	{
+		int minX = Integer.MAX_VALUE;
+		int maxX = Integer.MIN_VALUE;
+		int minZ = Integer.MAX_VALUE;
+		int maxZ = Integer.MIN_VALUE;
+		for (Block block : contentBlocks)
+		{
+			minX = Math.min(minX, block.getX());
+			maxX = Math.max(maxX, block.getX());
+			minZ = Math.min(minZ, block.getZ());
+			maxZ = Math.max(maxZ, block.getZ());
+		}
+		
+		Location target = exitLoc.clone();
+		target.setX(moveOffRim(exitLoc.getX(), minX, maxX + 1));
+		target.setZ(moveOffRim(exitLoc.getZ(), minZ, maxZ + 1));
+		return target;
+	}
+	
+	/**
+	 * @param coord Exit coordinate on one axis.
+	 * @param min Portal edge on the low side.
+	 * @param max Portal edge on the high side.
+	 * @return The coordinate, at least {@link #LANDING_RIM_DISTANCE} from the portal if it was beside it.
+	 */
+	private static double moveOffRim(double coord, double min, double max)
+	{
+		if (coord < min) return coord < min - 1 ? coord : Math.min(coord, min - LANDING_RIM_DISTANCE);
+		if (coord > max) return coord > max + 1 ? coord : Math.max(coord, max + LANDING_RIM_DISTANCE);
+		return coord;
 	}
 	
 	/**
@@ -377,11 +432,73 @@ public class HorizontalGateLaunchUtil
 		bestLandingError = refined[2];
 		
 		if (bestScore >= Double.MAX_VALUE / 2 || Double.isNaN(bestAngle)) return null;
+		
+		// Slow launches are steep and can drop straight back into the portal, so flatten those.
+		if (exitFace == BlockFace.UP && !landsClearOfPortal(launchOrigin, horizontalDir, speed, bestAngle, contentBlocks))
+		{
+			bestLandingError = Double.MAX_VALUE;
+			for (int degrees = MAX_UP_LAUNCH_ANGLE; degrees >= SHALLOWEST_UP_LAUNCH_ANGLE; degrees--)
+			{
+				double angle = Math.toRadians(degrees);
+				if (!landsClearOfPortal(launchOrigin, horizontalDir, speed, angle, contentBlocks)) continue;
+				
+				double landingError = simulateLandingError(launchOrigin, exitLoc, horizontalDir, speed, angle);
+				if (landingError >= bestLandingError) continue;
+				bestLandingError = landingError;
+				bestAngle = angle;
+			}
+		}
+		
 		if (bestLandingError > maxLandingError) return null;
 		
 		double cos = Math.cos(bestAngle);
 		double sin = Math.sin(bestAngle);
 		return new Vector(horizontalDir.getX() * cos, sin, horizontalDir.getZ() * cos);
+	}
+	
+	/**
+	 * Whether an upward launch comes back down to the top of the portal with the player's whole width
+	 * beside it rather than over it.
+	 */
+	private static boolean landsClearOfPortal(Location start, Vector horizontalDir, double speed, double angleRadians, List<Block> contentBlocks)
+	{
+		int maxY = Integer.MIN_VALUE;
+		for (Block block : contentBlocks) maxY = Math.max(maxY, block.getY());
+		double portalTop = maxY + 1;
+		
+		double y = start.getY();
+		double distance = 0;
+		double vxz = Math.cos(angleRadians) * speed;
+		double vy = Math.sin(angleRadians) * speed;
+		
+		for (int tick = 0; tick < MAX_SIM_TICKS; tick++)
+		{
+			if (y + vy <= portalTop)
+			{
+				// Only the part of this move above the portal counts.
+				distance += vxz * (y - portalTop) / -vy;
+				double x = start.getX() + horizontalDir.getX() * distance;
+				double z = start.getZ() + horizontalDir.getZ() * distance;
+				return !isOverPortal(x, z, contentBlocks);
+			}
+			
+			distance += vxz;
+			y += vy;
+			vxz *= DRAG_XZ;
+			vy = (vy - GRAVITY_PER_TICK) * DRAG_Y;
+		}
+		return true;
+	}
+	
+	private static boolean isOverPortal(double x, double z, List<Block> contentBlocks)
+	{
+		for (Block block : contentBlocks)
+		{
+			boolean overX = x > block.getX() - LANDING_CLEARANCE && x < block.getX() + 1 + LANDING_CLEARANCE;
+			boolean overZ = z > block.getZ() - LANDING_CLEARANCE && z < block.getZ() + 1 + LANDING_CLEARANCE;
+			if (overX && overZ) return true;
+		}
+		return false;
 	}
 	
 	/**

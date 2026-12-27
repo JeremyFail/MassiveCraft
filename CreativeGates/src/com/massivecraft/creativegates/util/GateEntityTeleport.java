@@ -202,6 +202,9 @@ public final class GateEntityTeleport
 
 		if (!teleported) return false;
 
+		// Teleporting keeps the fall distance, and a hurt mount passes fall damage on to its rider.
+		for (Entity member : party) member.setFallDistance(0);
+
 		// Same-world Paper/vanilla keeps riders on the vehicle. If any rider was left behind
 		// (older Spigot / cross-world), reseat without a pre-teleport dismount flash.
 		if (needsPassengerRestore(party, passengersByVehicle, destWorld) || crossWorld)
