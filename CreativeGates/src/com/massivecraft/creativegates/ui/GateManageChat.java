@@ -186,8 +186,12 @@ public final class GateManageChat
 		parts.add(Mson.mson("Scope").color(ChatColor.AQUA));
 		parts.add(Mson.mson(": ").color(ChatColor.GRAY));
 		
+		// Always show the current scope, even when it cannot be chosen right now (e.g. Factions is down).
+		List<GateScopeType> scopes = new MassiveList<>(GateScopeUtil.listOfferedScopes(player));
+		if (!scopes.contains(current)) scopes.add(0, current);
+		
 		boolean first = true;
-		for (GateScopeType scope : GateScopeUtil.listOfferedScopes(player))
+		for (GateScopeType scope : scopes)
 		{
 			if (!first) parts.add(Mson.mson(" ").color(ChatColor.DARK_GRAY));
 			first = false;

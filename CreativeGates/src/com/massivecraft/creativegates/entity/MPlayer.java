@@ -124,6 +124,7 @@ public class MPlayer extends SenderEntity<MPlayer>
 	
 	/**
 	 * Preferred create scope for this player, or the server default when unset.
+	 * May be FACTION while no team provider is available; creation is then refused.
 	 *
 	 * @return Preferred create scope.
 	 */
@@ -133,11 +134,6 @@ public class MPlayer extends SenderEntity<MPlayer>
 		GateScopeType scope = this.createScope == null
 			? fallback
 			: GateScopeType.parse(this.createScope, fallback);
-		// Do not keep FACTION selected when no team bridge is present.
-		if (scope == GateScopeType.FACTION && !com.massivecraft.creativegates.util.GateScopeUtil.isFactionScopeAvailable())
-		{
-			scope = fallback == GateScopeType.FACTION ? GateScopeType.PLAYER : fallback;
-		}
 		if (!MConf.get().isScopeEnabled(scope))
 		{
 			return fallback;

@@ -2,6 +2,7 @@ package com.massivecraft.creativegates.engine.create;
 
 import com.massivecraft.creativegates.CreativeGates;
 import com.massivecraft.creativegates.Perm;
+import com.massivecraft.creativegates.cmd.CmdCg;
 import com.massivecraft.creativegates.engine.EngineGateOverride;
 import com.massivecraft.creativegates.engine.PendingGateCreates;
 import com.massivecraft.creativegates.entity.GateScopeType;
@@ -70,6 +71,15 @@ public final class GateCreate
 		if (!Perm.CREATE.has(player, MConf.get().verboseCreatePermission)) return false;
 		
 		GateScopeType scope = MPlayer.get(player).getCreateScope();
+		if (scope == GateScopeType.FACTION && !GateScopeUtil.isFactionScopeAvailable())
+		{
+			MixinMessage.get().messageOne(player, Txt.parse(
+				"<b>%s gates are temporarily disabled. Use <h>%s<b> to choose another scope.",
+				FactionTerm.capital(),
+				CmdCg.get().cmdCgScope.getCommandLine()
+			));
+			return false;
+		}
 		if (!GateScopeUtil.isScopeOffered(player, scope, true)) return false;
 		
 		String networkOwnerId = GateScopeUtil.resolveOwnerIdForCreate(player, scope, true);

@@ -81,6 +81,42 @@ public final class GateScopeUtil
 	}
 	
 	/**
+	 * True when the gate's owning team can currently be resolved. Always true for non-FACTION gates.
+	 * False means the gate is disabled, not that it should be removed: the provider may be down or still loading.
+	 *
+	 * @param gate Gate to check.
+	 * @return True if the gate is operational.
+	 */
+	public static boolean isFactionResolvable(UGate gate)
+	{
+		if (gate == null) return false;
+		if (gate.getScopeType() != GateScopeType.FACTION) return true;
+		if (!isFactionScopeAvailable()) return false;
+		try
+		{
+			return TeamBridgeRegistry.getActive().teamExists(gate.getNetworkOwnerId());
+		}
+		catch (Throwable t)
+		{
+			return false;
+		}
+	}
+	
+	/**
+	 * Tells the recipient why a FACTION gate is disabled (see {@link #isFactionResolvable(UGate)}).
+	 *
+	 * @param sender Recipient; ignored if null.
+	 */
+	public static void tellFactionUnresolvable(CommandSender sender)
+	{
+		if (sender == null) return;
+		String message = isFactionScopeAvailable()
+			? Txt.parse("<b>This %s gate is disabled because its %s could not be found.", FactionTerm.get(), FactionTerm.get())
+			: Txt.parse("<b>%s gates are temporarily disabled.", FactionTerm.capital());
+		MixinMessage.get().messageOne(sender, message);
+	}
+	
+	/**
 	 * True if the scope is currently selectable for create/convert (perms + bridge for FACTION).
 	 *
 	 * @param permissible Actor.

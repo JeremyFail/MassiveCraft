@@ -11,6 +11,7 @@ public final class TeamBridgeBootstrap
 	
 	/**
 	 * Recomputes and stores the active team bridge.
+	 * Called repeatedly by the integrations, so lower priorities are only probed when needed.
 	 *
 	 * @return Active bridge or null.
 	 */
@@ -19,12 +20,18 @@ public final class TeamBridgeBootstrap
 		TeamBridge factions = null;
 		try
 		{
-			if (TeamBridgeFactions.get().isAvailable()) factions = TeamBridgeFactions.get();
+			// Check the plugin first so forks named "Factions" never load our Factions classes.
+			if (IntegrationFactions.isMassiveCraftFactionsEnabled() && TeamBridgeFactions.get().isAvailable())
+			{
+				factions = TeamBridgeFactions.get();
+			}
 		}
 		catch (Throwable ignored)
 		{
 			factions = null;
 		}
+		// If Factions is enabled and the Factions bridge is available, use it.
+		if (factions != null) return TeamBridgeRegistry.select(factions, null, null);
 		
 		TeamBridge teams = null;
 		try
@@ -35,6 +42,8 @@ public final class TeamBridgeBootstrap
 		{
 			teams = null;
 		}
+		// If TeamsAPI is enabled and the TeamsAPI bridge is available, use it.
+		if (teams != null) return TeamBridgeRegistry.select(null, teams, null);
 		
 		TeamBridge bridge = null;
 		try
@@ -45,7 +54,7 @@ public final class TeamBridgeBootstrap
 		{
 			bridge = null;
 		}
-		
-		return TeamBridgeRegistry.select(factions, teams, bridge);
+		// If FactionsBridge is enabled and the FactionsBridge bridge is available, use it.
+		return TeamBridgeRegistry.select(null, null, bridge);
 	}
 }

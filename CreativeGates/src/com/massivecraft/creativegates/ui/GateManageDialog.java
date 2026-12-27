@@ -319,6 +319,12 @@ public final class GateManageDialog
 	public static void openNetworkRename(Player player, UGate gate)
 	{
 		if (player == null || gate == null) return;
+		if (!GateScopeUtil.isFactionResolvable(gate))
+		{
+			GateScopeUtil.tellFactionUnresolvable(player);
+			open(player, gate);
+			return;
+		}
 		if (!GateNetworkRename.canAfford(player))
 		{
 			MixinMessage.get().messageOne(player, Txt.parse(

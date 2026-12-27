@@ -73,16 +73,6 @@ public interface TeamBridge
 	GateTeamRank getRank(Player player, String teamId);
 	
 	/**
-	 * True if the player may use FACTION gates under the team (membership default).
-	 * Prefer CreativeGates network access matrix for final use decisions.
-	 *
-	 * @param player Actor.
-	 * @param teamId Team id.
-	 * @return True if use is allowed.
-	 */
-	boolean canUse(Player player, String teamId);
-	
-	/**
 	 * True if the team id still exists.
 	 *
 	 * @param teamId Opaque team id.

@@ -9,9 +9,8 @@ import com.massivecraft.creativegates.gate.GateOrientation;
 import com.massivecraft.creativegates.gate.fill.GateType;
 import com.massivecraft.creativegates.gate.fill.GateTypeResolve;
 import com.massivecraft.creativegates.gate.fill.SupportedGateType;
-import com.massivecraft.creativegates.integration.team.TeamBridge;
-import com.massivecraft.creativegates.integration.team.TeamBridgeRegistry;
 import com.massivecraft.creativegates.util.FactionTerm;
+import com.massivecraft.creativegates.util.GateScopeUtil;
 import com.massivecraft.creativegates.util.GateAccessUtil;
 import com.massivecraft.creativegates.util.GateEntityTeleport;
 import com.massivecraft.creativegates.util.GateTeleportSafety;
@@ -1146,8 +1145,10 @@ public class UGate extends Entity<UGate>
 	}
 	
 	/**
-	 * For FACTION gates: verify the team still exists and the player may use it.
-	 * If the team is gone, destroy all FACTION gates for that team id and message the player.
+	 * For FACTION gates: verify the team can be resolved.
+	 * Who may travel is decided by {@link GateAccessUtil#canUse}, not here, so shared networks work for non-members.
+	 * An unresolved team only disables the gate. Gates are removed on disband events, never here,
+	 * because the provider may just be down or still loading.
 	 *
 	 * @param player Travelling player (may be null for entity transport).
 	 * @return False if travel must abort.
@@ -1158,24 +1159,9 @@ public class UGate extends Entity<UGate>
 		String teamId = this.getNetworkOwnerId();
 		if (teamId == null || teamId.isEmpty()) return false;
 		
-		TeamBridge bridge = TeamBridgeRegistry.getActive();
-		boolean exists = bridge != null && bridge.isAvailable() && bridge.teamExists(teamId);
-		if (!exists)
+		if (!GateScopeUtil.isFactionResolvable(this))
 		{
-			UGateColl.get().destroyFactionGatesForTeam(teamId);
-			if (player != null)
-			{
-				MixinMessage.get().messageOne(player, Txt.parse(
-					"<b>That %s no longer exists. Its gates have been removed.",
-					FactionTerm.get()
-				));
-			}
-			return false;
-		}
-		
-		if (player != null && !bridge.canUse(player, teamId))
-		{
-			MixinMessage.get().messageOne(player, Txt.parse("<b>You may not use this %s gate.", FactionTerm.get()));
+			GateScopeUtil.tellFactionUnresolvable(player);
 			return false;
 		}
 		return true;

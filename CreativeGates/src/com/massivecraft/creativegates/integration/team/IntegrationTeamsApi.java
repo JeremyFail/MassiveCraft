@@ -26,4 +26,15 @@ public class IntegrationTeamsApi extends Integration
 	{
 		TeamBridgeBootstrap.refresh();
 	}
+	
+	@Override
+	public void run()
+	{
+		super.run();
+		// The TeamsAPI service may be registered some time after the plugin enables.
+		if (this.isIntegrationActive())
+		{
+			TeamBridgeBootstrap.refresh();
+		}
+	}
 }

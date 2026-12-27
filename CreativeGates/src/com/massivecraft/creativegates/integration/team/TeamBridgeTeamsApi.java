@@ -144,12 +144,6 @@ public final class TeamBridgeTeamsApi implements TeamBridge
 	}
 	
 	@Override
-	public boolean canUse(Player player, String teamId)
-	{
-		return this.isMemberOf(player, teamId);
-	}
-	
-	@Override
 	public boolean teamExists(String teamId)
 	{
 		UUID uuid = parseUuid(teamId);

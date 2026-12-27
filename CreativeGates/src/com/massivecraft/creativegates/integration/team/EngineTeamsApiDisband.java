@@ -10,7 +10,7 @@ import org.bukkit.event.EventPriority;
 /**
  * Destroys FACTION-scoped gates when a TeamsAPI team is deleted.
  * Providers are encouraged to fire {@link TeamDeleteEvent}; if they do not,
- * the use-time safety net in {@link com.massivecraft.creativegates.entity.UGate} still cleans up.
+ * the gates stay in place but cannot be used.
  */
 public class EngineTeamsApiDisband extends Engine
 {

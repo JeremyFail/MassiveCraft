@@ -9,9 +9,9 @@ import com.massivecraft.factions.entity.BoardColl;
 import com.massivecraft.factions.entity.Faction;
 import com.massivecraft.factions.entity.FactionColl;
 import com.massivecraft.factions.entity.MPlayer;
+import com.massivecraft.factions.entity.MPlayerColl;
 import com.massivecraft.massivecore.ps.PS;
 import com.massivecraft.massivecore.collections.MassiveList;
-import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 
@@ -32,7 +32,16 @@ public final class TeamBridgeFactions implements TeamBridge
 	@Override
 	public boolean isAvailable()
 	{
-		return Bukkit.getPluginManager().isPluginEnabled("Factions");
+		if (!IntegrationFactions.isMassiveCraftFactionsEnabled()) return false;
+		try
+		{
+			// A plugin that failed during startup can still report as enabled, so require loaded data.
+			return FactionColl.get().isActive() && MPlayerColl.get().isActive() && BoardColl.get().isActive();
+		}
+		catch (Throwable t)
+		{
+			return false;
+		}
 	}
 	
 	@Override
@@ -89,12 +98,6 @@ public final class TeamBridgeFactions implements TeamBridge
 		// Lowest rank in the faction -> MEMBER; everything between -> OFFICER.
 		if (rank.getRankBelow() == null) return GateTeamRank.MEMBER;
 		return GateTeamRank.OFFICER;
-	}
-	
-	@Override
-	public boolean canUse(Player player, String teamId)
-	{
-		return this.isMemberOf(player, teamId);
 	}
 	
 	@Override

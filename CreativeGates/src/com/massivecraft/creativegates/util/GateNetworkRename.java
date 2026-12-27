@@ -104,6 +104,12 @@ public final class GateNetworkRename
 			return false;
 		}
 		
+		if (!GateScopeUtil.isFactionResolvable(gate))
+		{
+			if (message) GateScopeUtil.tellFactionUnresolvable(player);
+			return false;
+		}
+		
 		String newName = normalizeName(rawName);
 		if (newName == null)
 		{

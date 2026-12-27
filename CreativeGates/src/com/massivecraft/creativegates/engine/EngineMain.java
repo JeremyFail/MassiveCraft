@@ -14,6 +14,7 @@ import com.massivecraft.creativegates.gate.fill.GateType;
 import com.massivecraft.creativegates.ui.GateFillPicker;
 import com.massivecraft.creativegates.ui.GateManageUi;
 import com.massivecraft.creativegates.util.FactionTerm;
+import com.massivecraft.creativegates.util.GateScopeUtil;
 import com.massivecraft.creativegates.util.FloodUtil;
 import com.massivecraft.creativegates.util.GateFloodInfo;
 import com.massivecraft.creativegates.util.GateInspectUtil;
@@ -580,6 +581,13 @@ public class EngineMain extends Engine
 			return false;
 		}
 		
+		// Before the access check: relations cannot be resolved while the team provider is down.
+		if (!GateScopeUtil.isFactionResolvable(ugate))
+		{
+			GateScopeUtil.tellFactionUnresolvable(player);
+			return false;
+		}
+
 		if (!com.massivecraft.creativegates.util.GateAccessUtil.canUse(player, ugate))
 		{
 			String message = Txt.parse("<b>You do not have access to use this gate.");
